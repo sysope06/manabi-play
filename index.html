@@ -1,0 +1,1089 @@
+<!DOCTYPE html>
+<!-- tools/build.py で生成。編集は src/ で行う -->
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>まなびクエスト</title>
+<style>
+/* 全ゲーム共通の見た目：色、文字、ボタン、タブ、表、HUD、カウントダウン、中断画面、結果画面 */
+  :root {
+    --bg: #eef4ff; --card: #fff; --ink: #1e293b; --sub: #64748b;
+    --pri: #2563eb; --acc: #f97316; --ok: #16a34a; --ng: #dc2626; --line: #cbd5e1;
+    --padx: 36px; --pady: 22px;  /* .screen の内側の余白。上下のバーが同じ幅だけ外へ広がる */
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; background: var(--bg); color: var(--ink);
+    font-family: "BIZ UDPGothic", "Hiragino Maru Gothic ProN", "Meiryo", sans-serif;
+    line-height: 1.35;  /* 既定の行の高さはフォントごとに違い、Chromebook では縦に伸びるため決めておく */
+    display: flex; justify-content: center; align-items: flex-start;
+  }
+  #app { width: min(960px, 96vw); margin: 16px 0; }
+  /* プレイ中と結果のほかは、横長の画面を生かして広げる（中は .cols で2列） */
+  #app:not(:has(#game:not(.hidden), #result:not(.hidden))) { width: min(1280px, 96vw); }
+  .screen { background: var(--card); border-radius: 20px; padding: var(--pady) var(--padx); box-shadow: 0 8px 30px rgba(37,99,235,.12); }
+  .hidden { display: none !important; }
+  h1 { margin: 0 0 2px; font-size: 32px; color: var(--pri); letter-spacing: .05em; }
+  .lead { margin: 0 0 12px; color: var(--sub); }
+  h2 { font-size: 18px; margin: 18px 0 8px; }
+  .cols { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: 0 32px; align-items: start; }
+  .cols > div > h2:first-child, .cols > div > .optcols:first-child h2 { margin-top: 0; }
+  input[type=text] { font-size: 20px; padding: 8px 12px; border: 2px solid var(--line); border-radius: 10px; width: 260px; font-family: inherit; }
+  input[type=text]:focus { outline: none; border-color: var(--pri); }
+  .modes { display: flex; flex-wrap: wrap; gap: 8px; }
+  .mode { font-family: inherit; font-size: 16px; border: 3px solid var(--line); background: #f8fafc; border-radius: 999px; padding: 6px 14px; cursor: pointer; color: var(--ink); white-space: nowrap; }
+  .mode.sel { border-color: var(--pri); background: #dbeafe; font-weight: bold; }
+  .mode:disabled { opacity: .35; cursor: not-allowed; }
+  .tabs.sub .tab { font-size: 13px; padding: 4px 12px; }
+  .row { display: flex; align-items: center; gap: 20px; margin-top: 24px; flex-wrap: wrap; }
+  .btn { font-family: inherit; font-size: 22px; font-weight: bold; padding: 12px 36px; border: none; border-radius: 999px; background: var(--acc); color: #fff; cursor: pointer; box-shadow: 0 4px 0 #c2410c; }
+  .btn:active { transform: translateY(2px); box-shadow: 0 2px 0 #c2410c; }
+  .btn.sub { background: #e2e8f0; color: var(--ink); box-shadow: 0 4px 0 #94a3b8; }
+  .note { font-size: 13px; color: var(--sub); }
+  .tabs { display: flex; gap: 6px; margin-bottom: 8px; }
+  .tab { font-family: inherit; border: none; background: #e2e8f0; padding: 6px 14px; border-radius: 8px 8px 0 0; cursor: pointer; font-size: 15px; }
+  .tab.sel { background: var(--pri); color: #fff; }
+  table { width: 100%; border-collapse: collapse; font-size: 16px; }
+  th, td { padding: 6px 10px; border-bottom: 1px solid #e2e8f0; text-align: left; }
+  th { color: var(--sub); font-weight: normal; font-size: 14px; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.me td { background: #fff7ed; font-weight: bold; }
+  .hud { display: flex; justify-content: space-between; font-size: 18px; color: var(--sub); }
+  .hud b { font-size: 28px; color: var(--ink); font-variant-numeric: tabular-nums; display: inline-block; }
+  .bar { height: 10px; background: #e2e8f0; border-radius: 99px; margin: 10px 0 24px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--pri); width: 100%; transition: width .1s linear; }
+  .bar i.low { background: var(--ng); }
+  kbd { background: #f1f5f9; border: 1px solid var(--line); border-bottom-width: 3px; border-radius: 6px; padding: 1px 8px; font-family: inherit; }
+  #count { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 140px; font-weight: bold; color: var(--pri); background: rgba(255,255,255,.85); border-radius: 20px; }
+  .score { font-size: 72px; font-weight: bold; color: var(--acc); margin: 0; }
+  .rank { font-size: 24px; margin: 4px 0 20px; }
+  .stats { display: flex; justify-content: center; gap: 40px; font-size: 16px; color: var(--sub); }
+  .stats b { display: block; font-size: 28px; color: var(--ink); }
+  .missed { text-align: left; max-width: 640px; margin: 0 auto; }
+  .missed li { padding: 6px 0; border-bottom: 1px solid #e2e8f0; display: flex; align-items: center; gap: 12px; list-style: none; }
+  .missed .en { font-family: "Consolas", monospace; font-size: 20px; font-weight: bold; }
+  .missed .jj { color: var(--sub); flex: 1; }
+  .say { border: none; background: #dbeafe; border-radius: 8px; cursor: pointer; font-size: 18px; padding: 2px 8px; }
+  .news { margin: 0 auto 8px; max-width: 640px; text-align: left; }
+  .news p { margin: 6px 0; padding: 8px 14px; border-radius: 10px; background: #f5f3ff; font-size: 17px; }
+  .news p.best { background: #fff7ed; font-weight: bold; }
+  .news p.chr { background: #ecfdf5; font-weight: bold; }
+  .linkbtn { border: none; background: none; color: var(--sub); text-decoration: underline; cursor: pointer; font-size: 13px; font-family: inherit; }
+  .btn.small { font-size: 17px; padding: 8px 22px; }
+  .btn:disabled { opacity: .4; cursor: not-allowed; }
+  .pausebtn { position: relative; z-index: 5; font-family: inherit; font-size: 15px; border: none; background: #e2e8f0; border-radius: 99px; padding: 4px 14px; margin-left: 16px; cursor: pointer; color: var(--ink); }
+  .pausebtn:hover { background: #cbd5e1; }
+  #pause { position: absolute; inset: 0; background: rgba(15,23,42,.55); border-radius: 20px; display: flex; align-items: center; justify-content: center; z-index: 10; }
+  #pause .pbox { background: #fff; border-radius: 18px; padding: 28px 40px; text-align: center; }
+  #pause .pbox p.t { font-size: 26px; font-weight: bold; margin: 0 0 20px; }
+  #pause .pbox .row { justify-content: center; margin-top: 0; }
+  .mq-confirm { position: fixed; inset: 0; background: rgba(15,23,42,.55); display: flex; align-items: center; justify-content: center; z-index: 100; }
+  .mq-confirm .pbox { background: #fff; border-radius: 18px; padding: 24px 32px; max-width: 520px; text-align: center; box-shadow: 0 10px 40px rgba(0,0,0,.3); }
+  .mq-confirm .pbox p { font-size: 18px; line-height: 1.6; margin: 0 0 20px; }
+  .mq-confirm .pbox .row { display: flex; gap: 16px; justify-content: center; }
+  h3 { font-size: 16px; margin: 16px 0 4px; color: var(--sub); }
+  /* 学年段階などを選ぶカード */
+  .levels { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .level { border: 3px solid var(--line); background: #f8fafc; border-radius: 14px; padding: 10px 12px; cursor: pointer; text-align: left; font-family: inherit; color: var(--ink); }
+  .level b { display: block; font-size: 20px; margin-bottom: 2px; }
+  .level span { font-size: 13px; color: var(--sub); }
+  .level.sel { border-color: var(--pri); background: #dbeafe; }
+  .level:disabled { opacity: .45; cursor: not-allowed; }
+  .players { display: flex; gap: 8px; flex-wrap: wrap; }
+  .pchip { font-family: inherit; font-size: 18px; border: 3px solid var(--line); background: #f8fafc; border-radius: 999px; padding: 6px 18px 6px 10px; cursor: pointer; color: var(--ink); display: flex; align-items: center; gap: 6px; }
+  .pchip.sel { border-color: var(--pri); background: #dbeafe; font-weight: bold; }
+  .pchip.add { border-style: dashed; color: var(--sub); padding-left: 18px; }
+  .newplayer { display: flex; gap: 10px; align-items: center; margin-top: 12px; }
+  .prow { display: flex; align-items: center; gap: 16px; padding: 8px 0; border-bottom: 1px solid #e2e8f0; }
+  .prow b { font-size: 18px; min-width: 160px; }
+  .prow .note { flex: 1; }
+  .opts label { font-size: 18px; margin-right: 24px; }
+  /* 上のバー＝移動（もどる・メニュー）、下のバー＝その画面の主な操作。どちらもスクロールしても見える */
+  .topbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    margin: calc(-1 * var(--pady)) calc(-1 * var(--padx)) 12px; padding: 10px var(--padx); background: #fff;
+    border-bottom: 1px solid #e2e8f0; border-radius: 20px 20px 0 0; }
+  .topbar .spacer { flex: 1; }
+  .navbtn { font-family: inherit; font-size: 15px; border: none; background: #f1f5f9; border-radius: 99px; padding: 7px 14px;
+    cursor: pointer; color: var(--ink); text-decoration: none; white-space: nowrap; }
+  .navbtn:hover { background: #e2e8f0; }
+  .actionbar { position: sticky; bottom: 0; z-index: 20; display: flex; align-items: center; gap: 20px; flex-wrap: wrap;
+    margin: 18px calc(-1 * var(--padx)) calc(-1 * var(--pady)); padding: 12px var(--padx); background: #fff;
+    border-top: 1px solid #e2e8f0; border-radius: 0 0 20px 20px; }
+  .actionbar.center { justify-content: center; }
+  /* 演出（fx.js）：重ね描きのレイヤー、揺れ、危険を知らせる赤い縁 */
+  .fxlayer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 6; }
+  .fx-shake { animation: fxShake .28s; }
+  .fx-shake-big { animation: fxShake .5s; }
+  @keyframes fxShake { 20% { transform: translate(-6px, 3px); } 40% { transform: translate(5px, -4px); } 60% { transform: translate(-4px, 2px); } 80% { transform: translate(3px, -1px); } }
+  .fx-danger { animation: fxDanger 1s infinite; }
+  @keyframes fxDanger { 50% { box-shadow: inset 0 0 0 4px rgba(239,68,68,.9), inset 0 0 40px rgba(239,68,68,.55); } }
+  /* バトルの舞台：エリアの色の上に夜の暗さを重ねる */
+  .battlefield { position: relative; overflow: hidden; border-radius: 14px; color: #fff;
+    background: linear-gradient(rgba(2,6,23,.55), rgba(2,6,23,.8)), var(--area-bg, #334155); }
+  .battlefield::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 30px; background: linear-gradient(rgba(0,0,0,.15), rgba(0,0,0,.45)); }
+  .battlefield .tag { position: absolute; top: 8px; font-size: 14px; font-weight: bold; background: rgba(15,23,42,.7); color: #e2e8f0; padding: 3px 12px; border-radius: 99px; z-index: 5; border: 1px solid rgba(148,163,184,.35); }
+  /* バトルの部品：体力などの目もり（.segbar）、ウェーブの進み具合（.wavetrack）、大きな文字（.battle-banner） */
+  .segbar { display: inline-flex; gap: 4px; }
+  .segbar .seg { width: 34px; height: 16px; border-radius: 4px; background: linear-gradient(#94a3b8, #475569); box-shadow: inset 0 -3px 0 rgba(0,0,0,.25); }
+  .segbar.hp .seg { background: linear-gradient(#fb7185, #be123c); }
+  .segbar .seg.lost { background: #e2e8f0; box-shadow: inset 0 0 0 2px #cbd5e1; }
+  .segbar .seg.fix { animation: segFix .6s; }
+  @keyframes segFix { 40% { transform: scale(1.4); background: #4ade80; } }
+  .wavetrack { display: flex; gap: 4px; padding: 3px 8px; }
+  .wavetrack i { font-style: normal; font-size: 12px; padding: 1px 7px; border-radius: 99px; background: rgba(148,163,184,.25); color: #cbd5e1; }
+  .wavetrack i.done { background: rgba(74,222,128,.25); color: #86efac; }
+  .wavetrack i.now { background: #f97316; color: #fff; box-shadow: 0 0 10px #f97316; }
+  .battle-banner { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 38px; font-weight: 900; letter-spacing: .08em; color: #fff;
+    text-shadow: 0 0 14px rgba(249,115,22,.9), 0 2px 8px rgba(0,0,0,.6); opacity: 0; z-index: 7; pointer-events: none; }
+  .battle-banner.show { animation: battleBanner 1.4s ease-out; }
+  .battle-banner.boss { color: #fce7f3; text-shadow: 0 0 18px #db2777, 0 2px 8px rgba(0,0,0,.6); font-size: 46px; }
+  @keyframes battleBanner { 0% { opacity: 0; transform: scale(1.8); } 15% { opacity: 1; transform: scale(.95); } 30% { transform: scale(1); } 80% { opacity: 1; } 100% { opacity: 0; } }
+  .bump { animation: bump .4s ease-out; }
+  @keyframes bump { 30% { transform: scale(1.6); } }
+  @keyframes march { 50% { transform: translateY(-4px); } }
+  /* タイトル画面のエリアのカード、2列の選択、結果画面 */
+  .level small { display: block; margin-top: 4px; font-size: 13px; color: var(--acc); font-weight: bold; }
+  .areas { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+  .area { border: 3px solid var(--line); border-radius: 14px; padding: 10px; cursor: pointer; text-align: left; font-family: inherit; color: var(--ink); background: var(--bg-area, #f8fafc); }
+  .area b { display: block; font-size: 17px; }
+  .area .e { font-size: 26px; }
+  .area span { display: block; font-size: 12px; color: var(--sub); margin-top: 2px; }
+  .optcols { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 4fr); gap: 20px; }
+  .area.sel { border-color: var(--pri); box-shadow: 0 0 0 3px #bfdbfe; }
+  .clearmark { font-size: 30px; font-weight: bold; margin: 0; }
+  #result { text-align: center; }
+  .missed .q { font-size: 20px; flex: 1; }
+  .missed .a { font-size: 20px; font-weight: bold; color: var(--ok); }
+  .missed .y { font-size: 14px; color: var(--sub); min-width: 120px; text-align: right; }
+  /* シリーズ共通の主人公（hero.js）：地図のカード、結果画面の獲得、装備の枠の色は段階（t1〜t4） */
+  .hero-card, .hero-gain { display: flex; gap: 14px; align-items: center; background: linear-gradient(135deg, #1e1b4b, #312e81); color: #e0e7ff;
+    border-radius: 16px; padding: 12px 18px; box-shadow: 0 4px 0 #1e1b4b; text-align: left; }
+  .hero-gain { display: block; max-width: 640px; margin: 10px auto; }
+  .hero-gain p { margin: 4px 0; font-size: 15px; }
+  .hero-gain .note, .hero-card .note { color: #a5b4fc; }
+  .hero-gain .hero-up { color: #fde047; font-weight: bold; font-size: 18px; }
+  .hero-ava { font-size: 40px; filter: drop-shadow(0 0 8px rgba(165,180,252,.7)); }
+  .hero-gain .hero-ava { font-size: 28px; }
+  .hero-main { flex: 1; }
+  .hero-row { display: flex; gap: 10px; align-items: center; }
+  .hero-lv { font-weight: 900; color: #fde047; }
+  .hero-exp { margin-left: auto; font-weight: bold; color: #86efac; font-size: 18px; }
+  .hero-xp { height: 10px; border-radius: 99px; background: rgba(148,163,184,.3); overflow: hidden; margin: 6px 0; }
+  .hero-xp i { display: block; height: 100%; background: linear-gradient(90deg, #22d3ee, #a78bfa); }
+  .hero-gears { display: flex; gap: 6px; }
+  .hero-gear { width: 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; font-size: 20px;
+    background: rgba(15,23,42,.5); border: 2px dashed rgba(148,163,184,.5); color: #64748b; }
+  .hero-gear.t1 { border: 2px solid #b45309; }
+  .hero-gear.t2 { border: 2px solid #cbd5e1; }
+  .hero-gear.t3 { border: 2px solid #67e8f9; box-shadow: 0 0 8px #67e8f9; }
+  .hero-gear.t4 { border: 2px solid #fde047; box-shadow: 0 0 12px #fde047; }
+  /* 「きろく」画面（recordview.js）と地図の「きろく」：まとめの数字、学習の記録の棒、成長グラフ、苦手の一覧 */
+  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .tiles + .cols { margin-top: 16px; }
+  .tile { background: #f8fafc; border-radius: 14px; padding: 12px 16px; }
+  .tile span { font-size: 13px; color: var(--sub); }
+  .tile b { display: block; font-size: 30px; font-variant-numeric: tabular-nums; }
+  .learnrow { display: grid; grid-template-columns: 170px 1fr 70px; gap: 12px; align-items: center; margin: 6px 0; }
+  .learnbar { height: 14px; border-radius: 99px; background: #e2e8f0; overflow: hidden; }
+  .learnbar i { display: block; height: 100%; background: linear-gradient(90deg, #22c55e, #16a34a); }
+  .learnrow span { font-variant-numeric: tabular-nums; color: var(--sub); text-align: right; }
+  .chart { position: relative; }
+  .chart svg { width: 100%; height: auto; display: block; }
+  .chart .tip { position: absolute; pointer-events: none; background: #1e293b; color: #fff; font-size: 13px; padding: 6px 10px; border-radius: 8px; white-space: nowrap; transform: translate(-50%, -110%); }
+  .rv-weak { max-width: none; padding: 0; text-align: left; }
+  .rv-weak li { display: grid; grid-template-columns: auto minmax(0, 1.3fr) minmax(0, 1fr) 90px; gap: 12px; align-items: center; }
+  .rv-weak li .note { text-align: right; }
+  /* 縦に低い画面（ノートPC・拡大表示の Chromebook）では、文字と余白をつめて1画面に収める */
+  @media (max-height: 720px) {
+    :root { --padx: 28px; --pady: 14px; }
+    #app { margin: 8px 0; }
+    h1 { font-size: 26px; }
+    h2 { font-size: 15px; margin: 9px 0 5px; }
+    .lead { font-size: 14px; margin-bottom: 6px; }
+    .topbar { padding-top: 6px; padding-bottom: 6px; margin-bottom: 8px; }
+    .actionbar { padding-top: 7px; padding-bottom: 9px; margin-top: 8px; }
+    .actionbar .btn { padding: 8px 32px; }
+    .pchip { font-size: 16px; padding-top: 3px; padding-bottom: 3px; }
+    .mode { font-size: 15px; padding: 4px 13px; }
+    .level { padding: 7px 10px; }
+    .level b { font-size: 18px; }
+    .areas { gap: 7px; }
+    .area { padding: 4px 8px; }
+    .area .e { font-size: 18px; line-height: 1.2; }
+    .area b { font-size: 15px; }
+    .note { margin: 5px 0; }
+    .tiles + .cols { margin-top: 10px; }
+    .tile { padding: 6px 14px; }
+    .tile b { font-size: 24px; }
+  }
+  /* 幅がせまい画面では1列にもどす */
+  @media (max-width: 860px) {
+    .cols { grid-template-columns: minmax(0, 1fr); }
+    .cols > div + div { margin-top: 18px; }
+  }
+</style>
+<style>
+  .sea { padding: 20px; border-radius: 24px; background: radial-gradient(circle at 20% 20%, #bae6fd, #38bdf8 60%, #0284c7);
+    display: grid; grid-template-columns: repeat(6, 1fr); gap: 20px 14px; }
+  .island { grid-column: span 2; background: #fef9c3; border: 4px solid var(--c); border-radius: 42% 48% 38% 52% / 20% 24% 28% 32%;
+    padding: 12px 10px 18px; box-shadow: 0 10px 0 rgba(3,105,161,.35); text-align: center; }
+  .island.i0 { grid-column: 1 / span 3; }
+  .island.i1 { grid-column: 4 / span 3; margin-top: 14px; }
+  .island.multi { padding-bottom: 34px; }  /* 2枚目のカードが島の丸みからはみ出さないよう、下を空ける */
+  .island.locked { background: #f1f5f9; filter: saturate(.5); opacity: .85; }
+  .island .head { font-size: 22px; font-weight: bold; margin-bottom: 6px; color: var(--c); }
+  .island .head .e { font-size: 26px; margin-right: 4px; }
+  .island .game { display: block; background: #fff; border-radius: 14px; padding: 10px; margin: 6px auto 0; max-width: 300px; text-decoration: none; color: var(--ink); box-shadow: 0 3px 0 var(--c); }
+  .island .game:hover { transform: translateY(-2px); }
+  .island .game b { display: block; font-size: 17px; white-space: nowrap; }
+  .island .game span, .island .game small { display: block; font-size: 13px; color: var(--sub); }
+  .island .game small { color: #b45309; margin-top: 4px; }
+  .island .soon { color: var(--sub); margin: 6px 0 0; }
+  .row.tight { margin-top: 8px; }
+  .pchip { padding-left: 18px; }
+  .herobox { margin-top: 14px; }
+  .herobtns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  #heroTop .note { margin: 8px 0 0; }
+  .gearrow { display: flex; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .gearrow b { width: 150px; color: var(--c); }
+  .gearrow .hero-gear { background: #1e1b4b; }
+  .dexpage h3 { margin: 12px 0 6px; font-size: 17px; }
+  .dexcells, .titles { display: flex; flex-wrap: wrap; gap: 8px; }
+  .dexcell { width: 96px; text-align: center; font-size: 30px; background: #e2e8f0; border-radius: 12px; padding: 6px 4px; color: #94a3b8; }
+  .dexcell.got { background: #1e1b4b; color: #fff; box-shadow: 0 0 0 2px #a78bfa; }
+  .dexcell small { display: block; font-size: 11px; line-height: 1.3; }
+  .titlecell { width: 140px; background: #e2e8f0; border-radius: 12px; padding: 8px; text-align: center; color: #94a3b8; }
+  .titlecell.got { background: #fef3c7; color: var(--ink); box-shadow: 0 0 0 2px #f59e0b; }
+  .titlecell span { font-size: 26px; display: block; }
+  .titlecell b { display: block; font-size: 14px; }
+  .titlecell small { display: block; font-size: 11px; color: var(--sub); }
+  .looks { display: flex; gap: 6px; flex-wrap: wrap; }
+  .look { font-family: inherit; border: 3px solid var(--line); background: #f8fafc; border-radius: 14px; padding: 6px 4px; cursor: pointer; width: 92px; text-align: center; color: var(--ink); font-size: 14px; }
+  .look .e { font-size: 32px; display: block; }
+  .look small { font-size: 11px; color: var(--sub); display: block; line-height: 1.3; }
+  .look.sel { border-color: var(--pri); background: #dbeafe; font-weight: bold; }
+  .look:disabled { cursor: not-allowed; background: #f1f5f9; }
+  .look:disabled .e { filter: grayscale(1); opacity: .35; }
+  .calnav { display: flex; align-items: center; gap: 16px; margin-bottom: 8px; }
+  .calnav b { font-size: 18px; min-width: 130px; text-align: center; }
+  .cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; max-width: 560px; }
+  .cal .dow { text-align: center; font-size: 13px; color: var(--sub); }
+  .cal .d { height: 56px; border-radius: 10px; background: #f8fafc; padding: 4px 6px; font-size: 13px; color: var(--sub); position: relative; }
+  .cal .d.on { background: #dbeafe; color: var(--ink); }
+  .cal .d.today { outline: 3px solid var(--acc); }
+  .cal .d i { position: absolute; right: 6px; top: 4px; font-style: normal; font-size: 16px; }
+  .cal .d .dots { position: absolute; left: 6px; bottom: 6px; display: flex; gap: 3px; }
+  .cal .d .dots span { width: 10px; height: 10px; border-radius: 50%; }
+  .cal .d.blank { background: none; }
+  .legend { display: inline-flex; align-items: center; gap: 4px; margin-right: 10px; }
+  .legend::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--c); }
+  #map .cols { grid-template-columns: minmax(0, 4fr) minmax(0, 9fr); }
+  @media (max-height: 720px) {
+    .cal .d { height: 44px; }
+    .sea { padding: 10px 14px 16px; row-gap: 14px; }
+    .island { padding: 6px 10px 12px; }
+    .island.i1 { margin-top: 0; }
+    .island.multi { padding-bottom: 20px; }
+    .island .head { font-size: 18px; margin-bottom: 2px; }
+    .island .head .e { font-size: 22px; }
+    .island .game { padding: 5px 8px; }
+    .island .game b { font-size: 16px; }
+    .island .game span, .island .game small { font-size: 12px; margin-top: 0; }
+  }
+  @media (max-width: 860px) { #map .cols { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <section id="map" class="screen">
+    <nav class="topbar">
+      <span class="spacer"></span>
+      <button class="navbtn" id="openSettings">⚙️ せってい</button>
+    </nav>
+    <h1>🗺 まなびクエスト</h1>
+    <p class="lead">島をめぐって、遊びながら勉強しよう。</p>
+    <div class="cols">
+      <div>
+        <h2>プレイヤー</h2>
+        <div class="players" id="players"></div>
+        <div class="newplayer hidden" id="newPlayer">
+          <input type="text" id="nick" maxlength="12" placeholder="なまえを入力">
+          <button class="btn small" id="addPlayer">とうろく</button>
+          <button class="linkbtn" id="cancelNew">やめる</button>
+        </div>
+
+        <div class="herobox hidden" id="heroBox">
+          <div id="heroCard"></div>
+          <div class="herobtns">
+            <button class="btn sub small" id="openHero">📖 ぼうけんの記録</button>
+            <button class="btn sub small" id="openRecords">📅 きろく</button>
+          </div>
+        </div>
+      </div>
+      <div>
+        <div class="sea" id="sea"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="records" class="screen hidden">
+    <div class="topbar"><button class="navbtn back">← 地図へ</button></div>
+    <h1>📅 きろく</h1>
+    <p class="lead" id="recWho"></p>
+    <div class="tiles" id="recTiles"></div>
+    <div class="cols">
+      <div>
+        <h2>がんばりカレンダー</h2>
+        <div class="calnav"><button class="tab" id="calPrev">◀</button><b id="calTitle"></b><button class="tab" id="calNext">▶</button></div>
+        <div class="cal" id="cal"></div>
+        <p class="note" id="calLegend"></p>
+      </div>
+      <div>
+        <h2>教科ごとのまとめ</h2>
+        <div id="subjects"></div>
+        <p class="note">成長グラフと苦手の一覧は、それぞれのゲームの「📅 きろく」で見られます。</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="hero" class="screen hidden">
+    <div class="topbar"><button class="navbtn back">← 地図へ</button></div>
+    <h1>📖 ぼうけんの記録</h1>
+    <p class="lead">どのゲームで正解しても、同じ主人公が育ちます。</p>
+    <div class="cols">
+      <div>
+        <div id="heroTop"></div>
+        <h2>見た目 <span class="note" id="lookCount"></span></h2>
+        <p class="note">選んだ見た目は、地図・結果画面・えいたんタイピングのランナーに出ます。</p>
+        <div class="looks" id="lookList"></div>
+        <h2>装備</h2>
+        <p class="note">島のゲームで経験値をためると、その島の装備が強くなります。</p>
+        <div class="gearlist" id="gearList"></div>
+      </div>
+      <div>
+        <h2>ぼうけん図鑑 <span class="note" id="dexCount"></span></h2>
+        <div id="dexPages"></div>
+        <h2>称号 <span class="note" id="titleCount"></span></h2>
+        <div class="titles" id="titleList"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="settings" class="screen hidden">
+    <div class="topbar"><button class="navbtn back">← 地図へ</button></div>
+    <h1>⚙️ せってい</h1>
+    <h2>音と演出</h2>
+    <div class="opts">
+      <label><input type="checkbox" id="sound" checked> 読み上げ</label>
+      <label><input type="checkbox" id="se" checked> 効果音</label>
+      <label><input type="checkbox" id="fx" checked> 派手な演出</label>
+    </div>
+    <h2>プレイヤー</h2>
+    <div id="playerList"></div>
+    <h2>バックアップ</h2>
+    <p class="note">記録はこのPCのこのブラウザにしか残りません。ときどきファイルに書き出しておくと、PCを替えたときやブラウザの記録が消えたときに戻せます。</p>
+    <div class="row tight">
+      <button class="btn small" id="exportBtn">記録を書き出す</button>
+      <button class="btn sub small" id="importBtn">ファイルから読み込む</button>
+      <input type="file" id="importFile" accept=".json,application/json" class="hidden">
+    </div>
+    <p class="note" id="backupMsg"></p>
+    <h2>すべての記録を消す</h2>
+    <p class="note">すべてのゲームの記録とプレイヤーを消します。元に戻せません。</p>
+    <button class="btn sub small" id="clearAllBtn">すべての記録を消す</button>
+  </section>
+
+</div>
+<script>
+// 全ゲーム共通の小さな道具。ほかの共通部品より先に読み込む
+window.MQ = window.MQ || {};
+MQ.util = (() => {
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const today = () => ymd(new Date());
+
+  // 連続で遊んだ日数（今日まだ遊んでいなければ昨日から数える）。days は { 'YYYY-MM-DD': ... }
+  function streak(days) {
+    days = days || {};
+    const d = new Date();
+    if (!days[ymd(d)]) d.setDate(d.getDate() - 1);
+    let n = 0;
+    while (days[ymd(d)]) { n++; d.setDate(d.getDate() - 1); }
+    return n;
+  }
+
+  // 文字列から決まる乱数（今日のチャレンジで全員に同じ順番を出すため）
+  function seededRandom(str) {
+    let a = 2166136261;
+    for (const c of str) { a ^= c.codePointAt(0); a = Math.imul(a, 16777619); }
+    a >>>= 0;
+    return () => {
+      a = a + 0x6D2B79F5 | 0;
+      let t = Math.imul(a ^ a >>> 15, 1 | a);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+
+  // 重み付きで1つ選ぶ
+  function weighted(list, weightOf, rand = Math.random) {
+    const ws = list.map(weightOf);
+    let r = rand() * ws.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < list.length; i++) { r -= ws[i]; if (r < 0) return list[i]; }
+    return list[list.length - 1];
+  }
+
+  // 日本語入力（IME）変換中のキーか
+  const isImeKey = e => e.isComposing || e.key === 'Process' || e.keyCode === 229;
+
+  return { esc, ymd, today, streak, seededRandom, weighted, isImeKey };
+})();
+</script>
+<script>
+// 保存（localStorage）。壊れたデータや保存失敗でも止まらず、既定値で続ける
+window.MQ = window.MQ || {};
+MQ.storage = {
+  // このシリーズの保存キーの一覧
+  keys() {
+    try { return Object.keys(localStorage).filter(k => k === 'manabi-quest-v1' || k.startsWith('manabi-quest.')); } catch (e) { return []; }
+  },
+  remove(key) { try { localStorage.removeItem(key); } catch (e) { } },
+  load(key) {
+    try { const v = JSON.parse(localStorage.getItem(key)); return v && typeof v === 'object' ? v : null; } catch (e) { return null; }
+  },
+  save(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch (e) { return false; }
+  },
+};
+
+// シリーズ共通：プレイヤー一覧（各ゲームの進み具合の一言を含む）・最後に選んだプレイヤー・設定。
+// 書き込みのたびに読み直すので、別タブで開いた別ゲームの変更を消さない
+MQ.series = (() => {
+  const KEY = 'manabi-quest-v1';
+  const DEFAULT_SETTINGS = { sound: true, se: true, fx: true };
+  const obj = v => v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  function read() {
+    const v = obj(MQ.storage.load(KEY));
+    const players = {};
+    Object.entries(obj(v.players)).forEach(([n, p]) => { p = obj(p); players[n] = { created: 0, lastPlayed: 0, ...p, games: obj(p.games) }; });
+    return { version: 1, players, last: players[v.last] ? v.last : null, settings: { ...DEFAULT_SETTINGS, ...obj(v.settings) } };
+  }
+  function update(fn) { const d = read(); fn(d); MQ.storage.save(KEY, d); }
+
+  return {
+    names: () => { const p = read().players; return Object.keys(p).sort((a, b) => p[b].lastPlayed - p[a].lastPlayed); },
+    has: name => !!read().players[name],
+    last: () => read().last,
+    add: name => update(d => { d.players[name] = d.players[name] || { created: Date.now(), lastPlayed: 0, games: {} }; d.last = name; }),
+    select: name => update(d => { if (d.players[name]) d.last = name; }),
+    touch: name => update(d => { if (d.players[name]) d.players[name].lastPlayed = Date.now(); }),
+    // ランチャーに出す、ゲームごとの進み具合の一言
+    summaries: name => { const p = read().players[name]; return p ? p.games : {}; },
+    setSummary: (name, gameId, text) => update(d => { const p = d.players[name]; if (!p) return; if (text) p.games[gameId] = { text, at: Date.now() }; else delete p.games[gameId]; }),
+    clearSummaries: gameId => update(d => Object.values(d.players).forEach(p => { delete p.games[gameId]; })),
+    remove: name => update(d => { delete d.players[name]; if (d.last === name) d.last = null; }),
+    clearPlayers: () => update(d => { d.players = {}; d.last = null; }),
+    setting: id => read().settings[id] !== false,
+    setSetting: (id, value) => update(d => { d.settings[id] = value; }),
+  };
+})();
+
+// ゲームごとの記録。fresh() が返す形を既定値とし、足りない項目は補う
+// migrate(古いデータ, 古い版) を渡すと、今の版のデータがないときに古い版から移す（移せたら古いキーは消す）。
+// migrate がなければ古い版は引き継がず、そのキーを消す
+MQ.gameStore = (gameId, version, fresh, migrate) => {
+  const keyOf = v => `manabi-quest.${gameId}-v${v}`;
+  const key = keyOf(version);
+  if (!migrate) for (let old = version - 1; old >= 1; old--) MQ.storage.remove(keyOf(old));
+  const fromOld = () => {
+    for (let old = version - 1; migrate && old >= 1; old--) {
+      const ov = MQ.storage.load(keyOf(old));
+      if (!ov) continue;
+      let v = null;
+      try { v = migrate(ov, old); } catch (e) { v = null; }
+      if (v) { MQ.storage.save(key, v); MQ.storage.remove(keyOf(old)); }
+      return v;
+    }
+    return null;
+  };
+  const load = () => {
+    const v = MQ.storage.load(key) || fromOld(), d = fresh();
+    if (v) Object.keys(d).forEach(k => { if (v[k] && typeof v[k] === typeof d[k]) d[k] = v[k]; });
+    return d;
+  };
+  return { key, fresh, load, save: data => MQ.storage.save(key, data) };
+};
+
+// すべてのゲームにまたがる記録の操作。ゲームの記録は { players: { 名前: … }, rankings: { キー: [{ nick, … }] } } の形にそろえる
+MQ.records = {
+  // 1つのゲームの記録 d から、name の記録とランキングを消す
+  removeFrom(d, name) {
+    if (d.players) delete d.players[name];
+    Object.values(d.rankings || {}).forEach(list => {
+      if (Array.isArray(list)) for (let i = list.length - 1; i >= 0; i--) if (list[i] && list[i].nick === name) list.splice(i, 1);
+    });
+  },
+  // すべてのゲームから name を消す
+  removePlayer(name) {
+    MQ.series.remove(name);
+    MQ.storage.keys().filter(k => k !== 'manabi-quest-v1').forEach(k => {
+      const d = MQ.storage.load(k);
+      if (d) { this.removeFrom(d, name); MQ.storage.save(k, d); }
+    });
+  },
+  clearAll() { MQ.storage.keys().forEach(k => { if (k !== 'manabi-quest-v1') MQ.storage.remove(k); }); MQ.series.clearPlayers(); },
+};
+
+// バックアップ：すべての記録を1つの JSON ファイルに書き出す・読み込む
+MQ.backup = {
+  APP: 'manabi_quest',
+  snapshot() {
+    const data = {};
+    MQ.storage.keys().forEach(k => { const v = MQ.storage.load(k); if (v) data[k] = v; });
+    return { app: this.APP, version: 1, exportedAt: new Date().toISOString(), data };
+  },
+  download() {
+    const json = JSON.stringify(this.snapshot(), null, 1);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+    a.download = `manabi_quest_backup_${MQ.util.today()}.json`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  },
+  // 書き出したファイルの中身（テキスト）で今の記録を置き換える。成功なら true、形が違えばエラーの文を返す
+  restore(text) {
+    let v;
+    try { v = JSON.parse(text); } catch (e) { return 'JSON として読めませんでした。'; }
+    if (!v || v.app !== this.APP || !v.data || typeof v.data !== 'object') return 'まなびクエストのバックアップファイルではありません。';
+    const keys = Object.keys(v.data).filter(k => k === 'manabi-quest-v1' || k.startsWith('manabi-quest.'));
+    if (!keys.length) return '記録が入っていません。';
+    MQ.storage.keys().forEach(k => MQ.storage.remove(k));
+    keys.forEach(k => MQ.storage.save(k, v.data[k]));
+    return true;
+  },
+};
+</script>
+<script>
+// 画面まわりの共通の道具。画面は class="screen" の要素で、表示中の1つ以外に hidden を付ける
+window.MQ = window.MQ || {};
+MQ.ui = (() => {
+  const $ = s => document.querySelector(s);
+  const show = id => { document.querySelectorAll('.screen').forEach(el => el.classList.toggle('hidden', el.id !== id)); window.scrollTo(0, 0); };
+  const visible = id => { const el = document.getElementById(id); return !!el && !el.classList.contains('hidden'); };
+  // sel に合うボタンすべてに、クリックで fn(ボタン) を割り当てる
+  const bind = (sel, fn) => document.querySelectorAll(sel).forEach(b => b.onclick = () => fn(b));
+  // ランチャー（'launcher'）やゲーム（ゲームID）へのリンク先。dist では同じフォルダ、src を直接開いたときは src の中を指す
+  function href(target) {
+    const built = !document.querySelector('script[src]');
+    if (built) return target === 'launcher' ? 'index.html' : `${target}.html`;
+    const url = location.href, i = url.lastIndexOf('/src/');
+    const base = i >= 0 ? url.slice(0, i + 5) : './';
+    return base + (target === 'launcher' ? 'launcher/index.html' : `games/${target}/index.html`);
+  }
+  // ページ内の確認画面（confirm() の代わり。埋め込み先で confirm() が使えなくても動く）。
+  // 「はい」で onYes、「やめる」・Esc・外側のクリックで onNo を呼ぶ
+  function confirm(text, onYes, onNo) {
+    const box = document.createElement('div');
+    box.className = 'mq-confirm';
+    box.setAttribute('role', 'alertdialog');
+    box.innerHTML = '<div class="pbox"><p></p><div class="row"><button class="btn small sub no">やめる</button><button class="btn small yes">はい</button></div></div>';
+    box.querySelector('p').textContent = text;
+    const close = fn => { document.removeEventListener('keydown', onKey, true); box.remove(); if (fn) fn(); };
+    // 開いている間は、キーをゲーム側に渡さない（ボタンの Enter・Space・Tab はそのまま効く）
+    const onKey = e => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); close(onNo); } };
+    box.querySelector('.yes').onclick = () => close(onYes);
+    box.querySelector('.no').onclick = () => close(onNo);
+    box.onclick = e => { if (e.target === box) close(onNo); };
+    document.addEventListener('keydown', onKey, true);
+    document.body.appendChild(box);
+    box.querySelector('.no').focus();
+  }
+  // Esc：表示中の画面の上のバーに「もどる」があれば押す
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    const back = document.querySelector('.screen:not(.hidden) .topbar .back');
+    if (back) { e.preventDefault(); back.click(); }
+  });
+  return { $, show, visible, bind, href, confirm };
+})();
+</script>
+<script>
+// プレイヤー選択（名前のボタン列と新規登録欄）。label(名前) はボタンの中身の HTML。#players・#newPlayer・#nick・#addPlayer・#cancelNew を使う
+window.MQ = window.MQ || {};
+MQ.playerPicker = ({ current, onChange, label = n => MQ.util.esc(n) }) => {
+  const { $, bind } = MQ.ui, { esc } = MQ.util;
+  let adding = false;
+
+  function render() {
+    const names = MQ.series.names(), cur = current();
+    $('#players').innerHTML = names.map(n =>
+      `<button class="pchip${n === cur ? ' sel' : ''}" data-name="${esc(n)}">${label(n)}</button>`).join('') +
+      '<button class="pchip add" id="addChip">＋ あたらしいプレイヤー</button>';
+    bind('.pchip[data-name]', b => { adding = false; onChange(b.dataset.name, false); });
+    $('#addChip').onclick = () => { adding = true; render(); $('#nick').focus(); };
+    $('#newPlayer').classList.toggle('hidden', !(adding || !names.length));
+    $('#cancelNew').classList.toggle('hidden', !names.length);
+  }
+  function add() {
+    const name = $('#nick').value.trim().slice(0, 12);
+    if (!name) { $('#nick').focus(); return; }
+    MQ.series.add(name);
+    $('#nick').value = '';
+    adding = false;
+    onChange(name, true);
+  }
+  $('#addPlayer').onclick = add;
+  $('#cancelNew').onclick = () => { adding = false; $('#nick').value = ''; render(); };
+  $('#nick').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !MQ.util.isImeKey(e)) { e.preventDefault(); e.stopPropagation(); add(); }
+  });
+  return { render };
+};
+</script>
+<script>
+// シリーズのゲーム一覧（ランチャーの島）。ゲームを足したらここに登録する。gear はその島で育つ主人公の装備（hero.js）
+window.MQ = window.MQ || {};
+MQ.ISLANDS = [
+  { subject: '英語', gear: { emoji: '🪄', name: 'つえ' }, emoji: '🗽', color: '#60a5fa', games: [
+    { id: 'english_typing', name: 'えいたんタイピング', icon: '⌨️', desc: '音と意味から英単語・英文を思い出して打つ' },
+  ] },
+  { subject: '算数・数学', gear: { emoji: '⚔️', name: 'つるぎ' }, emoji: '📐', color: '#f97316', games: [
+    { id: 'math_defense', name: 'けいさんディフェンス', icon: '🏰', desc: 'せまってくる敵の計算を解いて、お城を守る' },
+  ] },
+  { subject: '国語', gear: { emoji: '🪖', name: 'かぶと' }, emoji: '📜', color: '#f43f5e', games: [
+    { id: 'japanese_kanji_typing', name: 'かんじよみタイピング', icon: '🥷', desc: '漢字を見て、読みをローマ字で打つ' },
+  ] },
+  { subject: '社会', gear: { emoji: '🛡️', name: 'たて' }, emoji: '🗾', color: '#22c55e', games: [
+    { id: 'social_map', name: '地図ナビ', icon: '🧭', desc: '世界と日本の地図で、国・都道府県や山・川・名所の場所を思い出す' },
+  ] },
+  { subject: '理科', gear: { emoji: '💍', name: 'ゆびわ' }, emoji: '🔬', color: '#a855f7', games: [
+    { id: 'science_dungeon', name: 'りかダンジョン', icon: '⚗️', desc: '回路・分子・月・地層・血液などのしくみを動かすパズルで、モンスターをたおす' },
+  ] },
+];
+// ほかのゲームに統合したゲーム。主人公と履歴の記録は統合先のものとして読む（hero.js・history.js）。dex は図鑑のID「段階:エリア」の間に入れる名前
+MQ.MERGED_GAMES = {
+  social_world_map: { to: 'social_map', dex: 'world' },
+  social_japan_map: { to: 'social_map', dex: 'japan' },
+};
+</script>
+<script>
+// プレイの履歴（全ゲーム共通）：最後まで遊んだ1回ごとの結果。地図のがんばりカレンダー・教科のまとめと、各ゲームの成長グラフのもとになる
+window.MQ = window.MQ || {};
+MQ.history = (() => {
+  const STORE = MQ.gameStore('history', 1, () => ({ players: {}, rankings: {} }));
+  const MERGED = MQ.MERGED_GAMES || {};
+  const MAX = 2000;   // 1人あたりの保存件数（古いものから消す）
+  const num = v => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  const ymd = t => MQ.util.ymd(new Date(t));
+
+  // 形のちがう行は捨て、統合したゲームの行は統合先のものとして読む。行は { t: 時刻, g: ゲームID, s: 学年段階, n: 正解の数, a: 正確さ%, p: スコア, m: 補足（グラフの説明） }
+  function rows(d, name) {
+    const list = d.players[name];
+    return Array.isArray(list) ? list.filter(r => r && num(r.t) > 0 && typeof r.g === 'string').map(r => (MERGED[r.g] ? { ...r, g: MERGED[r.g].to } : r)) : [];
+  }
+  const toRow = r => ({ t: num(r.t) || Date.now(), g: String(r.game), s: String(r.stage || ''), n: Math.max(0, Math.round(num(r.solved))),
+    a: Math.max(0, Math.min(100, Math.round(num(r.acc)))), p: Math.max(0, Math.round(num(r.score))), m: String(r.note || '') });
+
+  // 1回分を足す。r = { game, stage, solved, acc, score, note }
+  function add(name, r) {
+    if (!name || !r || !r.game) return;
+    const d = STORE.load(), cur = rows(d, name);
+    cur.push(toRow(r));
+    cur.sort((a, b) => a.t - b.t);
+    if (cur.length > MAX) cur.splice(0, cur.length - MAX);
+    d.players[name] = cur;
+    STORE.save(d);
+  }
+  const list = (name, game) => rows(STORE.load(), name).filter(r => !game || r.g === game);
+
+  // 日ごとのまとめ { 'YYYY-MM-DD': { plays, solved, games: { ゲームID: 回数 } } }
+  function days(name) {
+    const out = {};
+    list(name).forEach(r => {
+      const k = ymd(r.t), d = out[k] || (out[k] = { plays: 0, solved: 0, games: {} });
+      d.plays++; d.solved += r.n; d.games[r.g] = (d.games[r.g] || 0) + 1;
+    });
+    return out;
+  }
+  const streak = name => MQ.util.streak(days(name));
+
+  // ゲームごとのまとめ（list は list(name) を渡すと読み直さない）
+  function summary(name, game, all = list(name)) {
+    const rs = all.filter(r => r.g === game), recent = rs.slice(-10);
+    return { plays: rs.length, solved: rs.reduce((a, r) => a + r.n, 0), last: rs.length ? rs[rs.length - 1].t : 0,
+      acc: recent.length ? Math.round(recent.reduce((a, r) => a + r.a, 0) / recent.length) : null };
+  }
+
+  return { add, list, days, streak, summary, key: STORE.key };
+})();
+</script>
+<script>
+// シリーズ共通の主人公：各ゲームの実績で経験値・レベル・装備・ぼうけん図鑑・称号・見た目が育つ。
+// 見た目と記録だけを変え、ゲームの難しさや得点には影響させない。games.js（MQ.ISLANDS）と history.js の後に読み込む。
+// 遊んだ日（連続日数・今日のボーナス）はプレイの履歴（MQ.history）から数える
+window.MQ = window.MQ || {};
+MQ.hero = (() => {
+  const { esc } = MQ.util;
+  const STORE = MQ.gameStore('hero', 1, () => ({ players: {}, rankings: {}, catalog: {} }));
+  const num = v => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.floor(Number(v)) : 0);
+  const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+
+  // 学年段階ごとの経験値の倍率
+  const GRADE = { e56: 1, j: 1.2, j1: 1.2, j2: 1.35, j3: 1.5 };
+  const EXP = { solved: 6, clean: 4, conquered: 20, boss: 50, firstFind: 100, daily: 30 };
+  const GEAR_TIERS = [
+    { need: 1, name: '見習いの' }, { need: 300, name: 'はがねの' }, { need: 1500, name: 'ミスリルの' }, { need: 5000, name: '伝説の' },
+  ];
+  const RANKS = [{ lv: 1, name: '見習い' }, { lv: 5, name: '戦士' }, { lv: 10, name: '勇者' }, { lv: 20, name: '英雄' }, { lv: 30, name: '伝説の勇者' }];
+  const MAX_LV = 99;
+  const needFor = lv => 100 + 50 * (lv - 1);   // lv から lv+1 に上がるのに要る経験値
+
+  function levelOf(exp) {
+    let lv = 1, rest = exp;
+    while (lv < MAX_LV && rest >= needFor(lv)) { rest -= needFor(lv); lv++; }
+    return { lv, into: rest, need: lv < MAX_LV ? needFor(lv) : 0 };
+  }
+  const rankOf = lv => RANKS.filter(r => lv >= r.lv).pop();
+
+  // ゲームのある島と、その島の装備
+  const islands = () => MQ.ISLANDS.filter(is => is.games.length && is.gear);
+  const islandOf = gameId => MQ.ISLANDS.find(is => is.games.some(g => g.id === gameId));
+  const tierOf = exp => GEAR_TIERS.filter(t => exp >= t.need).length;   // 0 = まだない
+
+  // 統合したゲーム（games.js）の図鑑のキー「ゲームID|段階:エリア」を、統合先のキーに直す
+  const MERGED = MQ.MERGED_GAMES || {};
+  function dexKey(key) {
+    const [game, id = ''] = key.split('|'), m = MERGED[game], [stage, ...area] = id.split(':');
+    return m ? `${m.to}|${[stage, m.dex, ...area].join(':')}` : key;
+  }
+
+  // 1人分の記録を、足りない項目を補った形にする（統合したゲームの分は統合先にまとめる）
+  function clean(p) {
+    p = obj(p);
+    const games = {};
+    Object.entries(obj(p.games)).forEach(([id, v]) => {
+      const to = MERGED[id] ? MERGED[id].to : id, g = games[to] || { exp: 0, plays: 0 };
+      games[to] = { exp: g.exp + num(obj(v).exp), plays: g.plays + num(obj(v).plays) };
+    });
+    const dex = {};
+    Object.entries(obj(p.dex)).forEach(([k, v]) => { dex[dexKey(k)] = { n: Math.max(1, num(obj(v).n)), at: num(obj(v).at) }; });
+    const titles = {};
+    Object.entries(obj(p.titles)).forEach(([k, v]) => { titles[k] = num(v); });
+    const looks = {};
+    Object.entries(obj(p.looks)).forEach(([k, v]) => { looks[k] = num(v); });
+    const out = { games, dex, titles, looks, look: typeof p.look === 'string' ? p.look : 'runner' };
+    ['exp', 'solved', 'clean', 'conquered', 'bosses', 'plays'].forEach(k => { out[k] = num(p[k]); });
+    return out;
+  }
+  const catalogOf = d => {
+    const out = {};
+    Object.entries(obj(d.catalog)).forEach(([id, list]) => {
+      if (Array.isArray(list)) out[id] = list.filter(x => x && typeof x.id === 'string').map(x => ({ id: x.id, emoji: String(x.emoji || '❓'), name: String(x.name || x.id) }));
+    });
+    return out;
+  };
+
+  // 称号。ok(s) の s は state() の返す形
+  const TITLES = [
+    { id: 'first', e: '🌱', name: 'はじめの一歩', hint: '1回あそぶ', ok: s => s.plays >= 1 },
+    { id: 'islands', e: '🗺️', name: '島めぐり', hint: 'すべての島であそぶ', ok: s => s.gear.every(g => g.tier >= 1) },
+    { id: 'streak3', e: '🔥', name: '3日つづけた', hint: '3日つづけてあそぶ', ok: s => s.streak >= 3 },
+    { id: 'streak7', e: '📅', name: '1週間つづけた', hint: '7日つづけてあそぶ', ok: s => s.streak >= 7 },
+    { id: 'days30', e: '🗓️', name: '30日の冒険', hint: 'あそんだ日が30日になる', ok: s => s.dayCount >= 30 },
+    { id: 'weak10', e: '🎯', name: '苦手ハンター', hint: '苦手を10回こくふくする', ok: s => s.conquered >= 10 },
+    { id: 'weak50', e: '🏹', name: '苦手キラー', hint: '苦手を50回こくふくする', ok: s => s.conquered >= 50 },
+    { id: 'boss1', e: '👑', name: 'ボスをたおした', hint: 'ボスを1回たおす', ok: s => s.bosses >= 1 },
+    { id: 'boss20', e: '⚔️', name: 'ボスハンター', hint: 'ボスを20回たおす', ok: s => s.bosses >= 20 },
+    { id: 'solve500', e: '✏️', name: '500問ソルバー', hint: '500問 正解する', ok: s => s.solved >= 500 },
+    { id: 'solve3000', e: '🎓', name: '物知り博士', hint: '3000問 正解する', ok: s => s.solved >= 3000 },
+    { id: 'lv10', e: '🦸', name: '一人前の勇者', hint: 'レベル10になる', ok: s => s.lv >= 10 },
+    { id: 'lv30', e: '🌟', name: '伝説の勇者', hint: 'レベル30になる', ok: s => s.lv >= 30 },
+    { id: 'gear3', e: '🛡️', name: 'ミスリル装備', hint: 'すべての装備をミスリルにする', ok: s => s.gear.every(g => g.tier >= 3) },
+    { id: 'gear4', e: '💎', name: '伝説の装備', hint: 'すべての装備を伝説にする', ok: s => s.gear.every(g => g.tier >= 4) },
+    { id: 'dex', e: '📖', name: '図鑑コンプリート', hint: 'すべてのゲームの図鑑をうめる', ok: s => s.dexAll },
+  ];
+
+  // 見た目（キャラクター）。ok(s) をみたすと選べるようになる。face はえいたんタイピングで走る向き
+  const LOOKS = [
+    { id: 'runner', e: '🏃', name: 'ランナー', need: '最初から', ok: () => true },
+    { id: 'dog', e: '🐕', name: 'いぬ', need: 'レベル3になる', ok: s => s.lv >= 3 },
+    { id: 'cat', e: '🐈', name: 'ねこ', need: '称号を3つ集める', ok: s => s.titleCount >= 3 },
+    { id: 'bike', e: '🚴', name: '自転車', need: '3日つづけてあそぶ', ok: s => s.streak >= 3 },
+    { id: 'horse', e: '🐎', name: 'うま', need: 'レベル10になる', ok: s => s.lv >= 10 },
+    { id: 'dino', e: '🦖', name: 'きょうりゅう', need: 'ボスを10回たおす', ok: s => s.bosses >= 10 },
+    { id: 'rocket', e: '🚀', name: 'ロケット', need: 'すべての島であそぶ', ok: s => s.gear.every(g => g.tier >= 1), face: 'rotate(45deg)' },
+    { id: 'dragon', e: '🐉', name: 'ドラゴン', need: 'どれかの装備をミスリルにする', ok: s => s.gear.some(g => g.tier >= 3) },
+    { id: 'unicorn', e: '🦄', name: 'ユニコーン', need: 'ぼうけん図鑑を半分うめる', ok: s => s.dexTotal > 0 && s.dexGot * 2 >= s.dexTotal },
+  ];
+
+  // 画面に出すための今の状態
+  function state(name, d = STORE.load()) {
+    const p = clean(obj(d.players)[name]), lvl = levelOf(p.exp), catalog = catalogOf(d);
+    const gear = islands().map(is => {
+      const exp = is.games.reduce((a, g) => a + (p.games[g.id] ? p.games[g.id].exp : 0), 0), tier = tierOf(exp);
+      const next = GEAR_TIERS[tier];
+      return { subject: is.subject, color: is.color, emoji: is.gear.emoji, slot: is.gear.name, exp, tier,
+        name: tier ? GEAR_TIERS[tier - 1].name + is.gear.name : '', toNext: next ? next.need - exp : 0 };
+    });
+    const pages = islands().flatMap(is => is.games.map(g => {
+      const list = catalog[g.id] || null;
+      return { game: g, list, got: list ? list.filter(x => p.dex[`${g.id}|${x.id}`]).length : 0 };
+    }));
+    const days = MQ.history.days(name);
+    const s = { ...p, ...lvl, rank: rankOf(lvl.lv), gear, pages, streak: MQ.util.streak(days), dayCount: Object.keys(days).length,
+      dexAll: pages.length > 0 && pages.every(pg => pg.list && pg.list.length && pg.got === pg.list.length),
+      dexGot: pages.reduce((a, pg) => a + pg.got, 0), dexTotal: pages.reduce((a, pg) => a + (pg.list ? pg.list.length : 0), 0),
+      titleCount: Object.keys(p.titles).length };
+    s.titleList = TITLES.map(t => ({ ...t, got: !!p.titles[t.id] }));
+    // 一度選べるようになった見た目は、条件を外れても（連続日数など）選べるまま
+    s.lookList = LOOKS.map(l => ({ ...l, got: !!p.looks[l.id] || l.ok(s) }));
+    s.look = s.lookList.find(l => l.id === p.look && l.got) || LOOKS[0];
+    return s;
+  }
+
+  // ゲームが自分の図鑑のページ（ボスなど）を登録する。中身が同じなら書き込まない
+  function register(gameId, items) {
+    const list = (items || []).filter(x => x && x.id).map(x => ({ id: String(x.id), emoji: String(x.emoji || '❓'), name: String(x.name || x.id) }));
+    const d = STORE.load(), cat = obj(d.catalog);
+    Object.keys(MERGED).forEach(id => { delete cat[id]; });
+    if (JSON.stringify(cat[gameId]) === JSON.stringify(list)) return;
+    cat[gameId] = list;
+    d.catalog = cat;
+    STORE.save(d);
+  }
+
+  // 1回のプレイの結果を受け取り、獲得したものを返す。
+  // r = { game, stage, solved（正解の数）, clean（そのうち補助なし・1回目で正解）, conquered（苦手をこくふく）, boss（たおしたら true）, found: [図鑑のID…],
+  //       acc（正確さ%）, score, note（履歴のグラフの説明） }。プレイの履歴（MQ.history）にも1回分を足す
+  function report(name, r) {
+    if (!name || !MQ.series.has(name) || !r || !r.game) return null;
+    const d = STORE.load();
+    d.players = obj(d.players);
+    const p = clean(d.players[name]), before = state(name, d);
+    const mul = GRADE[r.stage] || 1;
+    const solved = num(r.solved), cleanN = Math.min(num(r.clean), solved), conquered = num(r.conquered), boss = !!r.boss;
+    const today = MQ.history.days(name)[MQ.util.today()], daily = !(today && today.solved > 0);
+    const known = new Set(((catalogOf(d)[r.game]) || []).map(x => x.id));
+    const found = [...new Set(r.found || [])].filter(id => known.has(id));
+    const fresh = found.filter(id => !p.dex[`${r.game}|${id}`]);
+    const parts = [];
+    const add = (label, v) => { v = Math.round(v); if (v > 0) parts.push([label, v]); };
+    add(`正解 ${solved}`, (solved * EXP.solved + cleanN * EXP.clean) * mul);
+    add(`苦手こくふく ${conquered}`, conquered * EXP.conquered * mul);
+    if (boss) add('ボスげきは', EXP.boss * mul);
+    if (fresh.length) add(`図鑑に新しく ${fresh.length}`, fresh.length * EXP.firstFind);
+    if (daily && (solved || boss)) add('今日のボーナス', EXP.daily);
+    const gained = parts.reduce((a, x) => a + x[1], 0);
+
+    p.exp += gained; p.solved += solved; p.clean += cleanN; p.conquered += conquered; p.bosses += boss ? 1 : 0; p.plays++;
+    MQ.history.add(name, { game: r.game, stage: r.stage, solved, acc: r.acc, score: r.score, note: r.note });
+    const gs = p.games[r.game] = p.games[r.game] || { exp: 0, plays: 0 };
+    gs.exp += gained; gs.plays++;
+    found.forEach(id => { const k = `${r.game}|${id}`; p.dex[k] = p.dex[k] ? { ...p.dex[k], n: p.dex[k].n + 1 } : { n: 1, at: Date.now() }; });
+    d.players[name] = p;
+    const after = state(name, d);
+    const newTitles = TITLES.filter(t => !p.titles[t.id] && t.ok(after));
+    newTitles.forEach(t => { p.titles[t.id] = Date.now(); });
+    const withTitles = state(name, d), newLooks = withTitles.lookList.filter(l => l.got && !p.looks[l.id] && !before.lookList.find(b => b.id === l.id).got);
+    withTitles.lookList.forEach(l => { if (l.got && !p.looks[l.id]) p.looks[l.id] = Date.now(); });
+    STORE.save(d);
+
+    const cat = catalogOf(d)[r.game] || [];
+    return {
+      name, exp: gained, parts, before: before.lv, after: after.lv, state: state(name, d),
+      gear: after.gear.filter((g, i) => g.tier > before.gear[i].tier),
+      found: fresh.map(id => cat.find(x => x.id === id)).filter(Boolean),
+      titles: newTitles, looks: newLooks,
+    };
+  }
+
+  // 見た目を選ぶ。選べない見た目なら false
+  function setLook(name, id) {
+    const d = STORE.load();
+    if (!obj(d.players)[name] || !state(name, d).lookList.some(l => l.id === id && l.got)) return false;
+    d.players[name] = { ...clean(d.players[name]), look: id };
+    return STORE.save(d);
+  }
+  const look = name => { try { return state(name).look; } catch (e) { return LOOKS[0]; } };
+
+  // 経験値のバー
+  const bar = s => `<div class="hero-xp" title="${s.need ? `つぎのレベルまで ${s.need - s.into}` : 'さいこうレベル'}"><i style="width:${s.need ? Math.round(s.into / s.need * 100) : 100}%"></i></div>`;
+  const gearChip = g => `<span class="hero-gear t${g.tier}" style="--c:${g.color}" title="${esc(g.tier ? g.name : `${g.subject}の島で手に入る${g.slot}`)}">${g.tier ? g.emoji : '・'}</span>`;
+
+  // 主人公の小さなカード（地図のプレイヤーの下に出す）
+  function cardHtml(name) {
+    const s = state(name);
+    return `<div class="hero-card"><span class="hero-ava">${s.look.e}</span><div class="hero-main">` +
+      `<b>${esc(name)}</b> <span class="hero-lv">Lv.${s.lv}</span> <span class="note">${esc(s.rank.name)}</span>${bar(s)}` +
+      `<div class="hero-gears">${s.gear.map(gearChip).join('')}</div></div></div>`;
+  }
+
+  // ゲームの結果画面に出す、今回の獲得
+  function gainHtml(r) {
+    if (!r) return '';
+    const s = r.state, lines = [];
+    if (r.after > r.before) lines.push(`<p class="hero-up">⬆️ レベルアップ！ Lv.${r.before} → Lv.${r.after}</p>`);
+    r.gear.forEach(g => lines.push(`<p>${g.emoji} 新しい装備「${esc(g.name)}」を手に入れた！</p>`));
+    r.found.forEach(x => lines.push(`<p>📖 ぼうけん図鑑に「${x.emoji} ${esc(x.name)}」</p>`));
+    r.titles.forEach(t => lines.push(`<p>🏅 称号「${t.e} ${esc(t.name)}」</p>`));
+    r.looks.forEach(l => lines.push(`<p>🎉 新しい見た目「${l.e} ${esc(l.name)}」が選べるようになった！（地図の「ぼうけんの記録」で選べます）</p>`));
+    return `<div class="hero-gain"><div class="hero-row"><span class="hero-ava">${s.look.e}</span><b>${esc(r.name)}</b>` +
+      `<span class="hero-lv">Lv.${s.lv}</span><span class="hero-exp">+${r.exp} EXP</span></div>${bar(s)}` +
+      `<p class="note">${r.parts.map(([l, v]) => `${esc(l)} +${v}`).join('・') || '正解すると経験値が入るよ'}</p>${lines.join('')}</div>`;
+  }
+
+  // report して結果画面用の HTML を返す。主人公の記録で失敗しても、ゲームの結果画面は止めない
+  function result(name, r) { try { return gainHtml(report(name, r)); } catch (e) { return ''; } }
+
+  return { state, register, report, result, setLook, look, cardHtml, gainHtml, levelOf, TITLES, GEAR_TIERS, EXP, key: STORE.key };
+})();
+</script>
+<script>
+// ランチャー（冒険の地図）：プレイヤーを選び、島からゲームを開く。シリーズ全体のせってい
+const { esc } = MQ.util;
+const { $, show, bind, href } = MQ.ui;
+let cur = null;
+
+function selectPlayer(name) { cur = name; MQ.series.select(name); }
+
+const picker = MQ.playerPicker({ current: () => cur, onChange(name) { selectPlayer(name); render(); } });
+
+function renderSea() {
+  const sums = cur ? MQ.series.summaries(cur) : {};
+  $('#sea').innerHTML = MQ.ISLANDS.map((is, i) => {
+    const games = is.games.length
+      ? is.games.map(g => `<a class="game" href="${href(g.id)}" data-game="${g.id}"><b>${g.icon} ${esc(g.name)}</b><span>${esc(g.desc)}</span>` +
+        `<small>${sums[g.id] ? '⭐ ' + esc(sums[g.id].text) : cur ? 'まだ遊んでいません' : ''}</small></a>`).join('')
+      : '<p class="soon">🔒 準備中</p>';
+    return `<div class="island i${i}${is.games.length ? '' : ' locked'}${is.games.length > 1 ? ' multi' : ''}" style="--c:${is.color}">` +
+      `<div class="head"><span class="e">${is.emoji}</span>${esc(is.subject)}の島</div>${games}</div>`;
+  }).join('');
+}
+
+function renderHeroCard() {
+  $('#heroBox').classList.toggle('hidden', !cur);
+  $('#heroCard').innerHTML = cur ? MQ.hero.cardHtml(cur) : '';
+}
+
+// ぼうけんの記録：主人公・装備・ぼうけん図鑑・称号
+function renderHero() {
+  const s = MQ.hero.state(cur), tiers = MQ.hero.GEAR_TIERS;
+  $('#heroTop').innerHTML = MQ.hero.cardHtml(cur) +
+    `<p class="note">経験値 ${s.exp}・正解 ${s.solved}問・苦手こくふく ${s.conquered}回・ボスげきは ${s.bosses}回・あそんだ日 ${s.dayCount}日</p>`;
+  $('#lookCount').textContent = `${s.lookList.filter(l => l.got).length} / ${s.lookList.length}`;
+  $('#lookList').innerHTML = s.lookList.map(l => `<button class="look${l.id === s.look.id ? ' sel' : ''}" data-look="${l.id}"${l.got ? '' : ' disabled'}>` +
+    `<span class="e">${l.e}</span>${l.got ? esc(l.name) : '🔒'}<small>${l.got ? '' : esc(l.need)}</small></button>`).join('');
+  bind('[data-look]', b => { MQ.hero.setLook(cur, b.dataset.look); renderHero(); });
+  $('#gearList').innerHTML = s.gear.map(g => `<div class="gearrow" style="--c:${g.color}"><b>${esc(g.subject)}の${esc(g.slot)}</b>` +
+    tiers.map((t, i) => `<span class="hero-gear${g.tier > i ? ' t' + (i + 1) : ''}" title="${esc(t.name + g.slot)}">${g.tier > i ? g.emoji : '？'}</span>`).join('') +
+    `<span class="note">${!g.tier ? 'まだない（この島のゲームで正解すると手に入る）' : esc(g.name) + (g.toNext > 0 ? `（つぎまで ${g.toNext} EXP）` : '（さいこう）')}</span></div>`).join('') +
+    (MQ.ISLANDS.some(is => !is.games.length) ? `<p class="note">${MQ.ISLANDS.filter(is => !is.games.length).map(is => `${is.gear.emoji} ${esc(is.subject)}の島の${esc(is.gear.name)}`).join('、')}は、島のゲームができたら手に入ります。</p>` : '');
+  const total = s.pages.reduce((a, pg) => a + (pg.list ? pg.list.length : 0), 0), got = s.pages.reduce((a, pg) => a + pg.got, 0);
+  $('#dexCount').textContent = `${got} / ${total}${s.pages.some(pg => !pg.list) ? '＋？' : ''}`;
+  $('#dexPages').innerHTML = s.pages.map(pg => `<div class="dexpage"><h3>${pg.game.icon} ${esc(pg.game.name)} <span class="note">${pg.list ? `${pg.got} / ${pg.list.length}` : ''}</span></h3>` +
+    (pg.list ? `<div class="dexcells">${pg.list.map(x => {
+      const e = s.dex[`${pg.game.id}|${x.id}`];
+      return e ? `<span class="dexcell got" title="${esc(x.name)}（${e.n}回）">${x.emoji}<small>${esc(x.name)}</small></span>` : '<span class="dexcell">❓<small>？？？</small></span>';
+    }).join('')}</div>` : '<p class="note">このゲームを1回あそぶと、図鑑のページがあらわれます。</p>') + '</div>').join('');
+  $('#titleCount').textContent = `${s.titleList.filter(t => t.got).length} / ${s.titleList.length}`;
+  $('#titleList').innerHTML = s.titleList.map(t => t.got
+    ? `<div class="titlecell got"><span>${t.e}</span><b>${esc(t.name)}</b><small>${esc(t.hint)}</small></div>`
+    : `<div class="titlecell"><span>🔒</span><b>？？？</b><small>${esc(t.hint)}</small></div>`).join('');
+}
+
+// きろく：がんばりカレンダー（遊んだ教科の色の印）と教科ごとのまとめ
+let calMonth = null;
+const gameColor = id => (MQ.ISLANDS.find(is => is.games.some(g => g.id === id)) || { color: '#94a3b8' }).color;
+function renderCalendar(days) {
+  const base = calMonth || new Date(), yy = base.getFullYear(), mm = base.getMonth(), t = MQ.util.today();
+  $('#calTitle').textContent = `${yy}年${mm + 1}月`;
+  const first = new Date(yy, mm, 1).getDay(), last = new Date(yy, mm + 1, 0).getDate();
+  let html = ['日', '月', '火', '水', '木', '金', '土'].map(w => `<div class="dow">${w}</div>`).join('');
+  for (let i = 0; i < first; i++) html += '<div class="d blank"></div>';
+  for (let d = 1; d <= last; d++) {
+    const key = MQ.util.ymd(new Date(yy, mm, d)), r = days[key], chain = r && days[MQ.util.ymd(new Date(yy, mm, d - 1))];
+    const dots = r ? Object.keys(r.games).map(id => `<span style="background:${gameColor(id)}"></span>`).join('') : '';
+    html += `<div class="d${r ? ' on' : ''}${key === t ? ' today' : ''}" title="${r ? `${mm + 1}/${d}：${r.plays}回・正解 ${r.solved}` : ''}">${d}` +
+      `${r ? `<i>${chain ? '🔥' : '⭐'}</i><div class="dots">${dots}</div>` : ''}</div>`;
+  }
+  $('#cal').innerHTML = html;
+}
+function renderRecords() {
+  const days = MQ.history.days(cur), all = MQ.history.list(cur), vals = Object.values(days);
+  $('#recWho').textContent = `${cur} のきろく（すべての教科）`;
+  $('#recTiles').innerHTML = [['連続して遊んだ日', `${MQ.history.streak(cur)}日`], ['遊んだ日', `${vals.length}日`],
+    ['遊んだ回数', `${all.length}回`], ['正解した数', vals.reduce((a, d) => a + d.solved, 0).toLocaleString()]]
+    .map(([k, v]) => `<div class="tile"><span>${k}</span><b>${v}</b></div>`).join('');
+  renderCalendar(days);
+  const games = MQ.ISLANDS.flatMap(is => is.games.map(g => ({ ...g, subject: is.subject, color: is.color })));
+  $('#calLegend').innerHTML = '色の印はその日に遊んだ教科、🔥は連続して遊んだ日です。　' +
+    MQ.ISLANDS.filter(is => is.games.length).map(is => `<span class="legend" style="--c:${is.color}">${esc(is.subject)}</span>`).join('');
+  $('#subjects').innerHTML = '<table><tr><th>教科</th><th>ゲーム</th><th>遊んだ回数</th><th>正解した数</th><th>最近10回の正確さ</th><th>最後に遊んだ日</th></tr>' +
+    games.map(g => {
+      const s = MQ.history.summary(cur, g.id, all), d = s.last ? new Date(s.last) : null;
+      return `<tr data-game="${g.id}"><td><span class="legend" style="--c:${g.color}">${esc(g.subject)}</span></td><td>${g.icon} ${esc(g.name)}</td><td class="num">${s.plays}</td>` +
+        `<td class="num">${s.solved}</td><td class="num">${s.acc === null ? '-' : s.acc + '%'}</td><td>${d ? `${d.getMonth() + 1}/${d.getDate()}` : '-'}</td></tr>`;
+    }).join('') + '</table>';
+}
+const moveMonth = d => { const b = calMonth || new Date(); calMonth = new Date(b.getFullYear(), b.getMonth() + d, 1); renderCalendar(MQ.history.days(cur)); };
+
+function render() { if (cur && !MQ.series.has(cur)) cur = null; picker.render(); renderHeroCard(); renderSea(); }
+
+function renderSettings() {
+  ['sound', 'se', 'fx'].forEach(id => { $('#' + id).checked = MQ.series.setting(id); });
+  const names = MQ.series.names();
+  $('#playerList').innerHTML = names.length ? names.map(n => {
+    const s = Object.values(MQ.series.summaries(n)).length;
+    return `<div class="prow"><b>${esc(n)}</b><span class="note">遊んだゲーム ${s}本</span><button class="linkbtn" data-del="${esc(n)}">削除</button></div>`;
+  }).join('') : '<p class="note">プレイヤーはまだいません。</p>';
+  bind('[data-del]', b => {
+    const n = b.dataset.del;
+    MQ.ui.confirm(`プレイヤー「${n}」と、すべてのゲームでの「${n}」の記録を消しますか？`, () => {
+      MQ.records.removePlayer(n);
+      renderSettings();
+    });
+  });
+}
+
+function importBackup(file) {
+  const msg = $('#backupMsg');
+  const reader = new FileReader();
+  reader.onload = () => {
+    MQ.ui.confirm('今の記録を、ファイルの記録で置き換えますか？今の記録は消えます。', () => {
+      const r = MQ.backup.restore(String(reader.result));
+      msg.textContent = r === true ? '✅ 記録を読み込みました。' : '⚠️ ' + r;
+      cur = MQ.series.last();
+      renderSettings();
+    }, () => { msg.textContent = '読み込みをやめました。'; });
+  };
+  reader.onerror = () => { msg.textContent = '⚠️ ファイルを読めませんでした。'; };
+  reader.readAsText(file);
+}
+
+$('#openHero').onclick = () => { renderHero(); show('hero'); };
+$('#openRecords').onclick = () => { calMonth = null; renderRecords(); show('records'); };
+$('#calPrev').onclick = () => moveMonth(-1);
+$('#calNext').onclick = () => moveMonth(1);
+$('#openSettings').onclick = () => { $('#backupMsg').textContent = ''; renderSettings(); show('settings'); };
+bind('.back', () => { render(); show('map'); });
+['sound', 'se', 'fx'].forEach(id => { $('#' + id).onchange = () => MQ.series.setSetting(id, $('#' + id).checked); });
+$('#exportBtn').onclick = () => { MQ.backup.download(); $('#backupMsg').textContent = '✅ 書き出しました（ダウンロードフォルダを見てください）。'; };
+$('#importBtn').onclick = () => $('#importFile').click();
+$('#importFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) importBackup(f); };
+$('#clearAllBtn').onclick = () => {
+  MQ.ui.confirm('すべてのゲームの記録とプレイヤーを消しますか？元に戻せません。', () => {
+    MQ.records.clearAll();
+    cur = null;
+    renderSettings();
+  });
+};
+
+cur = MQ.series.last() || MQ.series.names()[0] || null;
+render();
+</script>
+</body>
+</html>

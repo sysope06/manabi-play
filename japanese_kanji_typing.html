@@ -1,0 +1,2976 @@
+<!DOCTYPE html>
+<!-- tools/build.py で生成。編集は src/ で行う -->
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>かんじよみタイピング｜まなびクエスト</title>
+<style>
+/* 全ゲーム共通の見た目：色、文字、ボタン、タブ、表、HUD、カウントダウン、中断画面、結果画面 */
+  :root {
+    --bg: #eef4ff; --card: #fff; --ink: #1e293b; --sub: #64748b;
+    --pri: #2563eb; --acc: #f97316; --ok: #16a34a; --ng: #dc2626; --line: #cbd5e1;
+    --padx: 36px; --pady: 22px;  /* .screen の内側の余白。上下のバーが同じ幅だけ外へ広がる */
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; background: var(--bg); color: var(--ink);
+    font-family: "BIZ UDPGothic", "Hiragino Maru Gothic ProN", "Meiryo", sans-serif;
+    line-height: 1.35;  /* 既定の行の高さはフォントごとに違い、Chromebook では縦に伸びるため決めておく */
+    display: flex; justify-content: center; align-items: flex-start;
+  }
+  #app { width: min(960px, 96vw); margin: 16px 0; }
+  /* プレイ中と結果のほかは、横長の画面を生かして広げる（中は .cols で2列） */
+  #app:not(:has(#game:not(.hidden), #result:not(.hidden))) { width: min(1280px, 96vw); }
+  .screen { background: var(--card); border-radius: 20px; padding: var(--pady) var(--padx); box-shadow: 0 8px 30px rgba(37,99,235,.12); }
+  .hidden { display: none !important; }
+  h1 { margin: 0 0 2px; font-size: 32px; color: var(--pri); letter-spacing: .05em; }
+  .lead { margin: 0 0 12px; color: var(--sub); }
+  h2 { font-size: 18px; margin: 18px 0 8px; }
+  .cols { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: 0 32px; align-items: start; }
+  .cols > div > h2:first-child, .cols > div > .optcols:first-child h2 { margin-top: 0; }
+  input[type=text] { font-size: 20px; padding: 8px 12px; border: 2px solid var(--line); border-radius: 10px; width: 260px; font-family: inherit; }
+  input[type=text]:focus { outline: none; border-color: var(--pri); }
+  .modes { display: flex; flex-wrap: wrap; gap: 8px; }
+  .mode { font-family: inherit; font-size: 16px; border: 3px solid var(--line); background: #f8fafc; border-radius: 999px; padding: 6px 14px; cursor: pointer; color: var(--ink); white-space: nowrap; }
+  .mode.sel { border-color: var(--pri); background: #dbeafe; font-weight: bold; }
+  .mode:disabled { opacity: .35; cursor: not-allowed; }
+  .tabs.sub .tab { font-size: 13px; padding: 4px 12px; }
+  .row { display: flex; align-items: center; gap: 20px; margin-top: 24px; flex-wrap: wrap; }
+  .btn { font-family: inherit; font-size: 22px; font-weight: bold; padding: 12px 36px; border: none; border-radius: 999px; background: var(--acc); color: #fff; cursor: pointer; box-shadow: 0 4px 0 #c2410c; }
+  .btn:active { transform: translateY(2px); box-shadow: 0 2px 0 #c2410c; }
+  .btn.sub { background: #e2e8f0; color: var(--ink); box-shadow: 0 4px 0 #94a3b8; }
+  .note { font-size: 13px; color: var(--sub); }
+  .tabs { display: flex; gap: 6px; margin-bottom: 8px; }
+  .tab { font-family: inherit; border: none; background: #e2e8f0; padding: 6px 14px; border-radius: 8px 8px 0 0; cursor: pointer; font-size: 15px; }
+  .tab.sel { background: var(--pri); color: #fff; }
+  table { width: 100%; border-collapse: collapse; font-size: 16px; }
+  th, td { padding: 6px 10px; border-bottom: 1px solid #e2e8f0; text-align: left; }
+  th { color: var(--sub); font-weight: normal; font-size: 14px; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.me td { background: #fff7ed; font-weight: bold; }
+  .hud { display: flex; justify-content: space-between; font-size: 18px; color: var(--sub); }
+  .hud b { font-size: 28px; color: var(--ink); font-variant-numeric: tabular-nums; display: inline-block; }
+  .bar { height: 10px; background: #e2e8f0; border-radius: 99px; margin: 10px 0 24px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--pri); width: 100%; transition: width .1s linear; }
+  .bar i.low { background: var(--ng); }
+  kbd { background: #f1f5f9; border: 1px solid var(--line); border-bottom-width: 3px; border-radius: 6px; padding: 1px 8px; font-family: inherit; }
+  #count { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 140px; font-weight: bold; color: var(--pri); background: rgba(255,255,255,.85); border-radius: 20px; }
+  .score { font-size: 72px; font-weight: bold; color: var(--acc); margin: 0; }
+  .rank { font-size: 24px; margin: 4px 0 20px; }
+  .stats { display: flex; justify-content: center; gap: 40px; font-size: 16px; color: var(--sub); }
+  .stats b { display: block; font-size: 28px; color: var(--ink); }
+  .missed { text-align: left; max-width: 640px; margin: 0 auto; }
+  .missed li { padding: 6px 0; border-bottom: 1px solid #e2e8f0; display: flex; align-items: center; gap: 12px; list-style: none; }
+  .missed .en { font-family: "Consolas", monospace; font-size: 20px; font-weight: bold; }
+  .missed .jj { color: var(--sub); flex: 1; }
+  .say { border: none; background: #dbeafe; border-radius: 8px; cursor: pointer; font-size: 18px; padding: 2px 8px; }
+  .news { margin: 0 auto 8px; max-width: 640px; text-align: left; }
+  .news p { margin: 6px 0; padding: 8px 14px; border-radius: 10px; background: #f5f3ff; font-size: 17px; }
+  .news p.best { background: #fff7ed; font-weight: bold; }
+  .news p.chr { background: #ecfdf5; font-weight: bold; }
+  .linkbtn { border: none; background: none; color: var(--sub); text-decoration: underline; cursor: pointer; font-size: 13px; font-family: inherit; }
+  .btn.small { font-size: 17px; padding: 8px 22px; }
+  .btn:disabled { opacity: .4; cursor: not-allowed; }
+  .pausebtn { position: relative; z-index: 5; font-family: inherit; font-size: 15px; border: none; background: #e2e8f0; border-radius: 99px; padding: 4px 14px; margin-left: 16px; cursor: pointer; color: var(--ink); }
+  .pausebtn:hover { background: #cbd5e1; }
+  #pause { position: absolute; inset: 0; background: rgba(15,23,42,.55); border-radius: 20px; display: flex; align-items: center; justify-content: center; z-index: 10; }
+  #pause .pbox { background: #fff; border-radius: 18px; padding: 28px 40px; text-align: center; }
+  #pause .pbox p.t { font-size: 26px; font-weight: bold; margin: 0 0 20px; }
+  #pause .pbox .row { justify-content: center; margin-top: 0; }
+  .mq-confirm { position: fixed; inset: 0; background: rgba(15,23,42,.55); display: flex; align-items: center; justify-content: center; z-index: 100; }
+  .mq-confirm .pbox { background: #fff; border-radius: 18px; padding: 24px 32px; max-width: 520px; text-align: center; box-shadow: 0 10px 40px rgba(0,0,0,.3); }
+  .mq-confirm .pbox p { font-size: 18px; line-height: 1.6; margin: 0 0 20px; }
+  .mq-confirm .pbox .row { display: flex; gap: 16px; justify-content: center; }
+  h3 { font-size: 16px; margin: 16px 0 4px; color: var(--sub); }
+  /* 学年段階などを選ぶカード */
+  .levels { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .level { border: 3px solid var(--line); background: #f8fafc; border-radius: 14px; padding: 10px 12px; cursor: pointer; text-align: left; font-family: inherit; color: var(--ink); }
+  .level b { display: block; font-size: 20px; margin-bottom: 2px; }
+  .level span { font-size: 13px; color: var(--sub); }
+  .level.sel { border-color: var(--pri); background: #dbeafe; }
+  .level:disabled { opacity: .45; cursor: not-allowed; }
+  .players { display: flex; gap: 8px; flex-wrap: wrap; }
+  .pchip { font-family: inherit; font-size: 18px; border: 3px solid var(--line); background: #f8fafc; border-radius: 999px; padding: 6px 18px 6px 10px; cursor: pointer; color: var(--ink); display: flex; align-items: center; gap: 6px; }
+  .pchip.sel { border-color: var(--pri); background: #dbeafe; font-weight: bold; }
+  .pchip.add { border-style: dashed; color: var(--sub); padding-left: 18px; }
+  .newplayer { display: flex; gap: 10px; align-items: center; margin-top: 12px; }
+  .prow { display: flex; align-items: center; gap: 16px; padding: 8px 0; border-bottom: 1px solid #e2e8f0; }
+  .prow b { font-size: 18px; min-width: 160px; }
+  .prow .note { flex: 1; }
+  .opts label { font-size: 18px; margin-right: 24px; }
+  /* 上のバー＝移動（もどる・メニュー）、下のバー＝その画面の主な操作。どちらもスクロールしても見える */
+  .topbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    margin: calc(-1 * var(--pady)) calc(-1 * var(--padx)) 12px; padding: 10px var(--padx); background: #fff;
+    border-bottom: 1px solid #e2e8f0; border-radius: 20px 20px 0 0; }
+  .topbar .spacer { flex: 1; }
+  .navbtn { font-family: inherit; font-size: 15px; border: none; background: #f1f5f9; border-radius: 99px; padding: 7px 14px;
+    cursor: pointer; color: var(--ink); text-decoration: none; white-space: nowrap; }
+  .navbtn:hover { background: #e2e8f0; }
+  .actionbar { position: sticky; bottom: 0; z-index: 20; display: flex; align-items: center; gap: 20px; flex-wrap: wrap;
+    margin: 18px calc(-1 * var(--padx)) calc(-1 * var(--pady)); padding: 12px var(--padx); background: #fff;
+    border-top: 1px solid #e2e8f0; border-radius: 0 0 20px 20px; }
+  .actionbar.center { justify-content: center; }
+  /* 演出（fx.js）：重ね描きのレイヤー、揺れ、危険を知らせる赤い縁 */
+  .fxlayer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 6; }
+  .fx-shake { animation: fxShake .28s; }
+  .fx-shake-big { animation: fxShake .5s; }
+  @keyframes fxShake { 20% { transform: translate(-6px, 3px); } 40% { transform: translate(5px, -4px); } 60% { transform: translate(-4px, 2px); } 80% { transform: translate(3px, -1px); } }
+  .fx-danger { animation: fxDanger 1s infinite; }
+  @keyframes fxDanger { 50% { box-shadow: inset 0 0 0 4px rgba(239,68,68,.9), inset 0 0 40px rgba(239,68,68,.55); } }
+  /* バトルの舞台：エリアの色の上に夜の暗さを重ねる */
+  .battlefield { position: relative; overflow: hidden; border-radius: 14px; color: #fff;
+    background: linear-gradient(rgba(2,6,23,.55), rgba(2,6,23,.8)), var(--area-bg, #334155); }
+  .battlefield::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 30px; background: linear-gradient(rgba(0,0,0,.15), rgba(0,0,0,.45)); }
+  .battlefield .tag { position: absolute; top: 8px; font-size: 14px; font-weight: bold; background: rgba(15,23,42,.7); color: #e2e8f0; padding: 3px 12px; border-radius: 99px; z-index: 5; border: 1px solid rgba(148,163,184,.35); }
+  /* バトルの部品：体力などの目もり（.segbar）、ウェーブの進み具合（.wavetrack）、大きな文字（.battle-banner） */
+  .segbar { display: inline-flex; gap: 4px; }
+  .segbar .seg { width: 34px; height: 16px; border-radius: 4px; background: linear-gradient(#94a3b8, #475569); box-shadow: inset 0 -3px 0 rgba(0,0,0,.25); }
+  .segbar.hp .seg { background: linear-gradient(#fb7185, #be123c); }
+  .segbar .seg.lost { background: #e2e8f0; box-shadow: inset 0 0 0 2px #cbd5e1; }
+  .segbar .seg.fix { animation: segFix .6s; }
+  @keyframes segFix { 40% { transform: scale(1.4); background: #4ade80; } }
+  .wavetrack { display: flex; gap: 4px; padding: 3px 8px; }
+  .wavetrack i { font-style: normal; font-size: 12px; padding: 1px 7px; border-radius: 99px; background: rgba(148,163,184,.25); color: #cbd5e1; }
+  .wavetrack i.done { background: rgba(74,222,128,.25); color: #86efac; }
+  .wavetrack i.now { background: #f97316; color: #fff; box-shadow: 0 0 10px #f97316; }
+  .battle-banner { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 38px; font-weight: 900; letter-spacing: .08em; color: #fff;
+    text-shadow: 0 0 14px rgba(249,115,22,.9), 0 2px 8px rgba(0,0,0,.6); opacity: 0; z-index: 7; pointer-events: none; }
+  .battle-banner.show { animation: battleBanner 1.4s ease-out; }
+  .battle-banner.boss { color: #fce7f3; text-shadow: 0 0 18px #db2777, 0 2px 8px rgba(0,0,0,.6); font-size: 46px; }
+  @keyframes battleBanner { 0% { opacity: 0; transform: scale(1.8); } 15% { opacity: 1; transform: scale(.95); } 30% { transform: scale(1); } 80% { opacity: 1; } 100% { opacity: 0; } }
+  .bump { animation: bump .4s ease-out; }
+  @keyframes bump { 30% { transform: scale(1.6); } }
+  @keyframes march { 50% { transform: translateY(-4px); } }
+  /* タイトル画面のエリアのカード、2列の選択、結果画面 */
+  .level small { display: block; margin-top: 4px; font-size: 13px; color: var(--acc); font-weight: bold; }
+  .areas { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+  .area { border: 3px solid var(--line); border-radius: 14px; padding: 10px; cursor: pointer; text-align: left; font-family: inherit; color: var(--ink); background: var(--bg-area, #f8fafc); }
+  .area b { display: block; font-size: 17px; }
+  .area .e { font-size: 26px; }
+  .area span { display: block; font-size: 12px; color: var(--sub); margin-top: 2px; }
+  .optcols { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 4fr); gap: 20px; }
+  .area.sel { border-color: var(--pri); box-shadow: 0 0 0 3px #bfdbfe; }
+  .clearmark { font-size: 30px; font-weight: bold; margin: 0; }
+  #result { text-align: center; }
+  .missed .q { font-size: 20px; flex: 1; }
+  .missed .a { font-size: 20px; font-weight: bold; color: var(--ok); }
+  .missed .y { font-size: 14px; color: var(--sub); min-width: 120px; text-align: right; }
+  /* シリーズ共通の主人公（hero.js）：地図のカード、結果画面の獲得、装備の枠の色は段階（t1〜t4） */
+  .hero-card, .hero-gain { display: flex; gap: 14px; align-items: center; background: linear-gradient(135deg, #1e1b4b, #312e81); color: #e0e7ff;
+    border-radius: 16px; padding: 12px 18px; box-shadow: 0 4px 0 #1e1b4b; text-align: left; }
+  .hero-gain { display: block; max-width: 640px; margin: 10px auto; }
+  .hero-gain p { margin: 4px 0; font-size: 15px; }
+  .hero-gain .note, .hero-card .note { color: #a5b4fc; }
+  .hero-gain .hero-up { color: #fde047; font-weight: bold; font-size: 18px; }
+  .hero-ava { font-size: 40px; filter: drop-shadow(0 0 8px rgba(165,180,252,.7)); }
+  .hero-gain .hero-ava { font-size: 28px; }
+  .hero-main { flex: 1; }
+  .hero-row { display: flex; gap: 10px; align-items: center; }
+  .hero-lv { font-weight: 900; color: #fde047; }
+  .hero-exp { margin-left: auto; font-weight: bold; color: #86efac; font-size: 18px; }
+  .hero-xp { height: 10px; border-radius: 99px; background: rgba(148,163,184,.3); overflow: hidden; margin: 6px 0; }
+  .hero-xp i { display: block; height: 100%; background: linear-gradient(90deg, #22d3ee, #a78bfa); }
+  .hero-gears { display: flex; gap: 6px; }
+  .hero-gear { width: 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; font-size: 20px;
+    background: rgba(15,23,42,.5); border: 2px dashed rgba(148,163,184,.5); color: #64748b; }
+  .hero-gear.t1 { border: 2px solid #b45309; }
+  .hero-gear.t2 { border: 2px solid #cbd5e1; }
+  .hero-gear.t3 { border: 2px solid #67e8f9; box-shadow: 0 0 8px #67e8f9; }
+  .hero-gear.t4 { border: 2px solid #fde047; box-shadow: 0 0 12px #fde047; }
+  /* 「きろく」画面（recordview.js）と地図の「きろく」：まとめの数字、学習の記録の棒、成長グラフ、苦手の一覧 */
+  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .tiles + .cols { margin-top: 16px; }
+  .tile { background: #f8fafc; border-radius: 14px; padding: 12px 16px; }
+  .tile span { font-size: 13px; color: var(--sub); }
+  .tile b { display: block; font-size: 30px; font-variant-numeric: tabular-nums; }
+  .learnrow { display: grid; grid-template-columns: 170px 1fr 70px; gap: 12px; align-items: center; margin: 6px 0; }
+  .learnbar { height: 14px; border-radius: 99px; background: #e2e8f0; overflow: hidden; }
+  .learnbar i { display: block; height: 100%; background: linear-gradient(90deg, #22c55e, #16a34a); }
+  .learnrow span { font-variant-numeric: tabular-nums; color: var(--sub); text-align: right; }
+  .chart { position: relative; }
+  .chart svg { width: 100%; height: auto; display: block; }
+  .chart .tip { position: absolute; pointer-events: none; background: #1e293b; color: #fff; font-size: 13px; padding: 6px 10px; border-radius: 8px; white-space: nowrap; transform: translate(-50%, -110%); }
+  .rv-weak { max-width: none; padding: 0; text-align: left; }
+  .rv-weak li { display: grid; grid-template-columns: auto minmax(0, 1.3fr) minmax(0, 1fr) 90px; gap: 12px; align-items: center; }
+  .rv-weak li .note { text-align: right; }
+  /* 縦に低い画面（ノートPC・拡大表示の Chromebook）では、文字と余白をつめて1画面に収める */
+  @media (max-height: 720px) {
+    :root { --padx: 28px; --pady: 14px; }
+    #app { margin: 8px 0; }
+    h1 { font-size: 26px; }
+    h2 { font-size: 15px; margin: 9px 0 5px; }
+    .lead { font-size: 14px; margin-bottom: 6px; }
+    .topbar { padding-top: 6px; padding-bottom: 6px; margin-bottom: 8px; }
+    .actionbar { padding-top: 7px; padding-bottom: 9px; margin-top: 8px; }
+    .actionbar .btn { padding: 8px 32px; }
+    .pchip { font-size: 16px; padding-top: 3px; padding-bottom: 3px; }
+    .mode { font-size: 15px; padding: 4px 13px; }
+    .level { padding: 7px 10px; }
+    .level b { font-size: 18px; }
+    .areas { gap: 7px; }
+    .area { padding: 4px 8px; }
+    .area .e { font-size: 18px; line-height: 1.2; }
+    .area b { font-size: 15px; }
+    .note { margin: 5px 0; }
+    .tiles + .cols { margin-top: 10px; }
+    .tile { padding: 6px 14px; }
+    .tile b { font-size: 24px; }
+  }
+  /* 幅がせまい画面では1列にもどす */
+  @media (max-width: 860px) {
+    .cols { grid-template-columns: minmax(0, 1fr); }
+    .cols > div + div { margin-top: 18px; }
+  }
+</style>
+<style>
+/* かんじよみタイピングの見た目 */
+  h1 { color: #be123c; }
+  #game { position: relative; text-align: center; min-height: 480px; }
+  .hpbox { font-size: 18px; color: var(--sub); display: flex; align-items: center; gap: 8px; }
+
+  #field { height: 210px; margin: 10px 0 12px; }
+  #areaName { left: 12px; }
+  #waveTrack { right: 12px; }
+  #danger { position: absolute; left: 10%; width: 20%; bottom: 0; height: 64px; z-index: 1;
+    background: repeating-linear-gradient(-45deg, rgba(239,68,68,.28) 0 10px, rgba(239,68,68,.08) 10px 20px); border-top: 2px dashed rgba(248,113,113,.6); }
+  #ninja { position: absolute; left: 3%; bottom: 20px; font-size: 64px; line-height: 1; z-index: 3; filter: drop-shadow(0 0 10px rgba(56,189,248,.5)); }
+  #ninja.throw { animation: throw .15s; }
+  #ninja.hit { animation: nhit .4s; filter: drop-shadow(0 0 12px #ef4444); }
+  @keyframes throw { 50% { transform: translateX(6px) rotate(8deg); } }
+  @keyframes nhit { 25% { transform: translateX(-8px) rotate(-8deg); } 75% { transform: translateX(4px); } }
+  #enemy { position: absolute; bottom: 20px; left: calc(15% + (1 - var(--p, 0)) * 71%); font-size: 54px; line-height: 1; z-index: 4;
+    transform: translateX(-50%); transition: left .12s linear; }
+  #enemy.enter { transition: left .45s ease-out; }
+  #enemyFace { display: inline-block; filter: drop-shadow(0 0 8px rgba(248,113,113,.55)); animation: march .6s infinite; }
+  #enemy::before { content: ''; position: absolute; left: 50%; top: 50%; width: 76px; height: 76px; margin: -38px 0 0 -38px; border-radius: 50%;
+    border: 2px dashed rgba(250,204,21,.85); animation: spin 3s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #enemy.boss { font-size: 92px; bottom: 16px; }
+  #enemy.boss::before { width: 120px; height: 120px; margin: -60px 0 0 -60px; border-color: rgba(244,114,182,.9); }
+  #enemy.hurt #enemyFace { animation: hurt .2s; }
+  @keyframes hurt { 40% { transform: translateX(10px); filter: brightness(2.2); } }
+  #enemy.gone { opacity: 0; transform: translateX(-50%) scale(1.8) rotate(25deg); transition: opacity .3s, transform .3s; }
+  #enemy.attack { left: 10% !important; transition: left .25s ease-in; }
+  #bossBar { display: none; position: absolute; left: 50%; bottom: 100%; transform: translateX(-50%); gap: 3px; margin-bottom: 4px; }
+  #enemy.boss #bossBar { display: flex; }
+  #bossBar i { width: 30px; height: 9px; border-radius: 3px; background: #f472b6; box-shadow: 0 0 8px #f472b6; }
+  #bossBar i.lost { background: rgba(148,163,184,.35); box-shadow: none; }
+  #queue { position: absolute; left: 87%; right: 0; bottom: 22px; display: flex; gap: 4px; font-size: 25px; z-index: 3; opacity: .75; }
+  #queue span { animation: march .6s infinite; }
+
+  #word { font-size: 64px; font-weight: bold; letter-spacing: .08em; min-height: 84px; line-height: 1.25;
+    font-family: "BIZ UDPMincho", "Yu Mincho", "Hiragino Mincho ProN", serif; }
+  #word.long { font-size: 48px; }
+  #reading { font-size: 34px; min-height: 52px; letter-spacing: .06em; }
+  #reading .ok { color: var(--ok); }
+  #reading .buf { color: var(--acc); font-family: "Consolas", monospace; font-size: 28px; }
+  #reading .blank { color: #cbd5e1; }
+  #reading .hint { color: #94a3b8; }
+  #reading.shake { animation: shake .2s; }
+  #reading.reveal { color: var(--ng); }
+  @keyframes shake { 25% { transform: translateX(-8px); } 75% { transform: translateX(8px); } }
+  #msg { min-height: 30px; font-size: 20px; font-weight: bold; }
+  #msg.ok { color: var(--ok); }
+  #msg.ng { color: var(--ng); }
+  #ime { color: var(--ng); font-weight: bold; font-size: 18px; }
+  .help { font-size: 14px; color: var(--sub); margin-top: 6px; }
+  .missed .q { font-family: "BIZ UDPMincho", "Yu Mincho", serif; font-size: 24px; }
+  table.howto td { font-size: 17px; }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <section id="title" class="screen">
+    <nav class="topbar">
+      <a class="navbtn" id="mapLink" href="#">🗺 地図へ</a>
+      <span class="spacer"></span>
+      <button class="navbtn menubtn" data-go="rank">🏆 ランキング</button>
+      <button class="navbtn menubtn" data-go="howto">📝 打ち方</button>
+      <button class="navbtn menubtn" data-go="records">📅 きろく</button>
+      <button class="navbtn menubtn" data-go="settings">⚙️ せってい</button>
+    </nav>
+    <h1>かんじよみタイピング</h1>
+    <p class="lead">漢字を見て、読みをローマ字で打とう。ひらがな1文字ごとに手裏剣が飛ぶ！</p>
+    <div class="cols">
+      <div>
+        <h2>プレイヤー</h2>
+        <div class="players" id="players"></div>
+        <div class="newplayer hidden" id="newPlayer">
+          <input type="text" id="nick" maxlength="12" placeholder="なまえを入力">
+          <button class="btn small" id="addPlayer">とうろく</button>
+          <button class="linkbtn" id="cancelNew">やめる</button>
+        </div>
+
+        <h2>学年</h2>
+        <div class="levels" id="stages"></div>
+      </div>
+      <div>
+        <h2>エリア</h2>
+        <div class="areas" id="areas"></div>
+
+        <div class="optcols">
+          <div>
+            <h2>敵の速さ</h2>
+            <div class="modes" id="speeds"></div>
+          </div>
+          <div>
+            <h2>ヒント</h2>
+            <div class="modes" id="hints"></div>
+            <p class="note" id="hintNote"></p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="actionbar">
+      <button class="btn" id="startBtn">スタート</button>
+      <span class="note" id="startNote"></span>
+    </div>
+  </section>
+
+  <section id="rank" class="screen hidden">
+    <div class="topbar"><button class="navbtn back">← タイトルへ</button></div>
+    <h1 style="margin-bottom:16px">🏆 ランキング</h1>
+    <div class="tabs" id="rankTabs"></div>
+    <div id="rankTable"></div>
+  </section>
+
+  <section id="howto" class="screen hidden">
+    <div class="topbar"><button class="navbtn back">← タイトルへ</button></div>
+    <h1>📝 打ち方</h1>
+    <p class="lead">半角英数モード（「半角/全角」キー）で、ローマ字で打ちます。</p>
+    <table class="howto">
+      <tr><th>かな</th><th>打ち方</th></tr>
+      <tr><td>ん</td><td><kbd>nn</kbd>（次が子音なら <kbd>n</kbd> だけでもよい。最後の「ん」も <kbd>n</kbd> でよい）</td></tr>
+      <tr><td>っ</td><td>次の字を重ねる（がっこう → <kbd>gakkou</kbd>）、または <kbd>xtu</kbd></td></tr>
+      <tr><td>し・ち・つ・ふ・じ</td><td><kbd>shi</kbd> <kbd>si</kbd>／<kbd>chi</kbd> <kbd>ti</kbd>／<kbd>tsu</kbd> <kbd>tu</kbd>／<kbd>fu</kbd> <kbd>hu</kbd>／<kbd>ji</kbd> <kbd>zi</kbd></td></tr>
+      <tr><td>しゃ・ちゃ・じゃ</td><td><kbd>sha</kbd> <kbd>sya</kbd>／<kbd>cha</kbd> <kbd>tya</kbd>／<kbd>ja</kbd> <kbd>jya</kbd></td></tr>
+      <tr><td>を</td><td><kbd>wo</kbd></td></tr>
+    </table>
+    <p class="note">読みが2つある言葉は、どちらで打っても正解です。わからないときは <kbd>Enter</kbd> であきらめると読みが出ます（苦手として、また出てきます）。</p>
+  </section>
+
+  <section id="records" class="screen hidden">
+    <div class="topbar"><button class="navbtn back">← タイトルへ</button></div>
+    <h1>📅 きろく</h1>
+    <div id="recView"></div>
+  </section>
+
+  <section id="settings" class="screen hidden">
+    <div class="topbar"><button class="navbtn back">← タイトルへ</button></div>
+    <h1>⚙️ せってい</h1>
+    <h2>音と演出</h2>
+    <div class="opts">
+      <label><input type="checkbox" id="se" checked> 効果音</label>
+      <label><input type="checkbox" id="fx" checked> 派手な演出</label>
+    </div>
+    <h2>このゲームの記録</h2>
+    <div id="playerList"></div>
+    <p class="note">記録はこのPCのブラウザに保存されます。プレイヤーの削除・すべての記録の消去・バックアップは、冒険の地図の「せってい」で行えます。</p>
+    <button class="btn sub small" id="clearBtn">このゲームの記録をすべて消す</button>
+  </section>
+
+  <section id="game" class="screen hidden">
+    <div class="hud">
+      <div class="hpbox">体力 <span id="hp" class="segbar hp"></span></div>
+      <div>コンボ <b id="combo">0</b></div>
+      <div>スコア <b id="score">0</b></div>
+    </div>
+    <div id="field" class="battlefield">
+      <div class="tag" id="areaName"></div>
+      <div class="tag wavetrack" id="waveTrack"></div>
+      <div id="danger"></div>
+      <div id="ninja">🥷</div>
+      <div id="queue"></div>
+      <div id="enemy"><div id="bossBar"></div><span id="enemyFace"></span></div>
+      <div id="banner" class="battle-banner"></div>
+    </div>
+    <div id="word"></div>
+    <div id="reading"></div>
+    <div id="msg"></div>
+    <div id="ime" class="hidden">半角英数モードに切り替えてね（「半角/全角」キー）</div>
+    <div class="help"><kbd>Enter</kbd> あきらめる（読みを見る）　<kbd>Esc</kbd> 中断<button class="pausebtn" id="pauseBtn">⏸ 中断</button></div>
+    <div id="pause" class="hidden">
+      <div class="pbox">
+        <p class="t">⏸ 一時停止中</p>
+        <div class="row">
+          <button class="btn" id="resumeBtn">つづける（Enter）</button>
+          <button class="btn sub" id="quitBtn">やめてタイトルへ</button>
+        </div>
+        <p class="note">やめた回はランキングと自己ベストには記録されません。苦手な言葉は保存されます。</p>
+      </div>
+    </div>
+    <div id="count" class="hidden"></div>
+  </section>
+
+  <section id="result" class="screen hidden">
+    <p class="note" id="resArea"></p>
+    <p class="clearmark" id="resClear"></p>
+    <p class="score" id="resScore">0</p>
+    <p class="rank" id="resRank"></p>
+    <div class="news" id="resNews"></div>
+    <div id="resHero"></div>
+    <div class="stats">
+      <div>たおした敵<b id="resDefeated">0</b></div>
+      <div>ノーミス<b id="resAcc">0%</b></div>
+      <div>最大コンボ<b id="resCombo">0</b></div>
+      <div>とうたつ<b id="resWave">-</b></div>
+    </div>
+    <h2>復習しよう</h2>
+    <ul class="missed" id="resMissed"></ul>
+    <div class="actionbar center">
+      <button class="btn" id="retryBtn">もう一度（Enter）</button>
+      <button class="btn sub" id="backBtn">タイトルへ</button>
+    </div>
+  </section>
+
+</div>
+
+<script>
+// 全ゲーム共通の小さな道具。ほかの共通部品より先に読み込む
+window.MQ = window.MQ || {};
+MQ.util = (() => {
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const today = () => ymd(new Date());
+
+  // 連続で遊んだ日数（今日まだ遊んでいなければ昨日から数える）。days は { 'YYYY-MM-DD': ... }
+  function streak(days) {
+    days = days || {};
+    const d = new Date();
+    if (!days[ymd(d)]) d.setDate(d.getDate() - 1);
+    let n = 0;
+    while (days[ymd(d)]) { n++; d.setDate(d.getDate() - 1); }
+    return n;
+  }
+
+  // 文字列から決まる乱数（今日のチャレンジで全員に同じ順番を出すため）
+  function seededRandom(str) {
+    let a = 2166136261;
+    for (const c of str) { a ^= c.codePointAt(0); a = Math.imul(a, 16777619); }
+    a >>>= 0;
+    return () => {
+      a = a + 0x6D2B79F5 | 0;
+      let t = Math.imul(a ^ a >>> 15, 1 | a);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+
+  // 重み付きで1つ選ぶ
+  function weighted(list, weightOf, rand = Math.random) {
+    const ws = list.map(weightOf);
+    let r = rand() * ws.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < list.length; i++) { r -= ws[i]; if (r < 0) return list[i]; }
+    return list[list.length - 1];
+  }
+
+  // 日本語入力（IME）変換中のキーか
+  const isImeKey = e => e.isComposing || e.key === 'Process' || e.keyCode === 229;
+
+  return { esc, ymd, today, streak, seededRandom, weighted, isImeKey };
+})();
+</script>
+<script>
+// 保存（localStorage）。壊れたデータや保存失敗でも止まらず、既定値で続ける
+window.MQ = window.MQ || {};
+MQ.storage = {
+  // このシリーズの保存キーの一覧
+  keys() {
+    try { return Object.keys(localStorage).filter(k => k === 'manabi-quest-v1' || k.startsWith('manabi-quest.')); } catch (e) { return []; }
+  },
+  remove(key) { try { localStorage.removeItem(key); } catch (e) { } },
+  load(key) {
+    try { const v = JSON.parse(localStorage.getItem(key)); return v && typeof v === 'object' ? v : null; } catch (e) { return null; }
+  },
+  save(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch (e) { return false; }
+  },
+};
+
+// シリーズ共通：プレイヤー一覧（各ゲームの進み具合の一言を含む）・最後に選んだプレイヤー・設定。
+// 書き込みのたびに読み直すので、別タブで開いた別ゲームの変更を消さない
+MQ.series = (() => {
+  const KEY = 'manabi-quest-v1';
+  const DEFAULT_SETTINGS = { sound: true, se: true, fx: true };
+  const obj = v => v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  function read() {
+    const v = obj(MQ.storage.load(KEY));
+    const players = {};
+    Object.entries(obj(v.players)).forEach(([n, p]) => { p = obj(p); players[n] = { created: 0, lastPlayed: 0, ...p, games: obj(p.games) }; });
+    return { version: 1, players, last: players[v.last] ? v.last : null, settings: { ...DEFAULT_SETTINGS, ...obj(v.settings) } };
+  }
+  function update(fn) { const d = read(); fn(d); MQ.storage.save(KEY, d); }
+
+  return {
+    names: () => { const p = read().players; return Object.keys(p).sort((a, b) => p[b].lastPlayed - p[a].lastPlayed); },
+    has: name => !!read().players[name],
+    last: () => read().last,
+    add: name => update(d => { d.players[name] = d.players[name] || { created: Date.now(), lastPlayed: 0, games: {} }; d.last = name; }),
+    select: name => update(d => { if (d.players[name]) d.last = name; }),
+    touch: name => update(d => { if (d.players[name]) d.players[name].lastPlayed = Date.now(); }),
+    // ランチャーに出す、ゲームごとの進み具合の一言
+    summaries: name => { const p = read().players[name]; return p ? p.games : {}; },
+    setSummary: (name, gameId, text) => update(d => { const p = d.players[name]; if (!p) return; if (text) p.games[gameId] = { text, at: Date.now() }; else delete p.games[gameId]; }),
+    clearSummaries: gameId => update(d => Object.values(d.players).forEach(p => { delete p.games[gameId]; })),
+    remove: name => update(d => { delete d.players[name]; if (d.last === name) d.last = null; }),
+    clearPlayers: () => update(d => { d.players = {}; d.last = null; }),
+    setting: id => read().settings[id] !== false,
+    setSetting: (id, value) => update(d => { d.settings[id] = value; }),
+  };
+})();
+
+// ゲームごとの記録。fresh() が返す形を既定値とし、足りない項目は補う
+// migrate(古いデータ, 古い版) を渡すと、今の版のデータがないときに古い版から移す（移せたら古いキーは消す）。
+// migrate がなければ古い版は引き継がず、そのキーを消す
+MQ.gameStore = (gameId, version, fresh, migrate) => {
+  const keyOf = v => `manabi-quest.${gameId}-v${v}`;
+  const key = keyOf(version);
+  if (!migrate) for (let old = version - 1; old >= 1; old--) MQ.storage.remove(keyOf(old));
+  const fromOld = () => {
+    for (let old = version - 1; migrate && old >= 1; old--) {
+      const ov = MQ.storage.load(keyOf(old));
+      if (!ov) continue;
+      let v = null;
+      try { v = migrate(ov, old); } catch (e) { v = null; }
+      if (v) { MQ.storage.save(key, v); MQ.storage.remove(keyOf(old)); }
+      return v;
+    }
+    return null;
+  };
+  const load = () => {
+    const v = MQ.storage.load(key) || fromOld(), d = fresh();
+    if (v) Object.keys(d).forEach(k => { if (v[k] && typeof v[k] === typeof d[k]) d[k] = v[k]; });
+    return d;
+  };
+  return { key, fresh, load, save: data => MQ.storage.save(key, data) };
+};
+
+// すべてのゲームにまたがる記録の操作。ゲームの記録は { players: { 名前: … }, rankings: { キー: [{ nick, … }] } } の形にそろえる
+MQ.records = {
+  // 1つのゲームの記録 d から、name の記録とランキングを消す
+  removeFrom(d, name) {
+    if (d.players) delete d.players[name];
+    Object.values(d.rankings || {}).forEach(list => {
+      if (Array.isArray(list)) for (let i = list.length - 1; i >= 0; i--) if (list[i] && list[i].nick === name) list.splice(i, 1);
+    });
+  },
+  // すべてのゲームから name を消す
+  removePlayer(name) {
+    MQ.series.remove(name);
+    MQ.storage.keys().filter(k => k !== 'manabi-quest-v1').forEach(k => {
+      const d = MQ.storage.load(k);
+      if (d) { this.removeFrom(d, name); MQ.storage.save(k, d); }
+    });
+  },
+  clearAll() { MQ.storage.keys().forEach(k => { if (k !== 'manabi-quest-v1') MQ.storage.remove(k); }); MQ.series.clearPlayers(); },
+};
+
+// バックアップ：すべての記録を1つの JSON ファイルに書き出す・読み込む
+MQ.backup = {
+  APP: 'manabi_quest',
+  snapshot() {
+    const data = {};
+    MQ.storage.keys().forEach(k => { const v = MQ.storage.load(k); if (v) data[k] = v; });
+    return { app: this.APP, version: 1, exportedAt: new Date().toISOString(), data };
+  },
+  download() {
+    const json = JSON.stringify(this.snapshot(), null, 1);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+    a.download = `manabi_quest_backup_${MQ.util.today()}.json`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  },
+  // 書き出したファイルの中身（テキスト）で今の記録を置き換える。成功なら true、形が違えばエラーの文を返す
+  restore(text) {
+    let v;
+    try { v = JSON.parse(text); } catch (e) { return 'JSON として読めませんでした。'; }
+    if (!v || v.app !== this.APP || !v.data || typeof v.data !== 'object') return 'まなびクエストのバックアップファイルではありません。';
+    const keys = Object.keys(v.data).filter(k => k === 'manabi-quest-v1' || k.startsWith('manabi-quest.'));
+    if (!keys.length) return '記録が入っていません。';
+    MQ.storage.keys().forEach(k => MQ.storage.remove(k));
+    keys.forEach(k => MQ.storage.save(k, v.data[k]));
+    return true;
+  },
+};
+</script>
+<script>
+// 効果音（Web Audio でその場で合成）。設定「効果音」がオフなら鳴らさない
+window.MQ = window.MQ || {};
+MQ.sound = (() => {
+  let actx = null, master = null, echo = null, clickBuf = null;
+  const on = () => MQ.series.setting('se');
+
+  // 最初のユーザー操作のあとに呼ぶ（ブラウザは操作前の音を止めるため）
+  function unlock() {
+    try {
+      if (actx && actx.state === 'closed') actx = clickBuf = null; // 出力機器の切り替えなどで閉じたら作り直す
+      if (!actx) {
+        actx = new (window.AudioContext || window.webkitAudioContext)();
+        master = actx.createGain(); master.gain.value = 0.4;
+        master.connect(actx.createDynamicsCompressor()).connect(actx.destination);
+        echo = actx.createDelay(); echo.delayTime.value = 0.16;
+        const fb = actx.createGain(); fb.gain.value = 0.35;
+        const wet = actx.createGain(); wet.gain.value = 0.3;
+        echo.connect(fb).connect(echo);
+        echo.connect(wet).connect(master);
+      }
+      if (actx.state === 'suspended') actx.resume();
+    } catch (e) { actx = null; }
+    return actx;
+  }
+  // 鳴らせる状態なら開始時刻を返す。止まっている間に予約すると再開時にまとめて遅れて鳴るので、そのときは鳴らさない
+  const start = (delay = 0) => on() && unlock() && actx.state === 'running' ? actx.currentTime + delay : null;
+
+  function tone(f, t, dur, { type = 'sine', vol = 0.2, attack = 0.005, glideTo = null, wet = false } = {}) {
+    const o = actx.createOscillator(), gn = actx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f, t);
+    if (glideTo) o.frequency.exponentialRampToValueAtTime(glideTo, t + dur);
+    gn.gain.setValueAtTime(0, t);
+    gn.gain.linearRampToValueAtTime(vol, t + attack);
+    gn.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(gn).connect(master);
+    if (wet) gn.connect(echo);
+    o.start(t); o.stop(t + dur + 0.05);
+  }
+  function bell(f, t, dur, vol) {
+    tone(f, t, dur, { vol });
+    tone(f * 2, t, dur * 0.6, { vol: vol * 0.3 });
+    tone(f * 3, t, dur * 0.3, { vol: vol * 0.1 });
+  }
+  // ペンタトニック（ド レ ミ ソ ラ）で step 段上の音
+  const PENTA = [0, 2, 4, 7, 9];
+  const penta = step => 523.25 * Math.pow(2, (PENTA[step % 5] + 12 * Math.floor(step / 5)) / 12);
+
+  // メカニカルキー風：押し込みの「カチ」＋戻りの「ッ」＋低い胴鳴り
+  function click(t) {
+    if (!clickBuf) {
+      clickBuf = actx.createBuffer(1, Math.floor(actx.sampleRate * 0.012), actx.sampleRate);
+      const d = clickBuf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 6);
+    }
+    const snap = (when, gain, hp) => {
+      const src = actx.createBufferSource(), f = actx.createBiquadFilter(), gn = actx.createGain();
+      src.buffer = clickBuf;
+      f.type = 'highpass'; f.frequency.value = hp;
+      gn.gain.value = gain;
+      src.connect(f).connect(gn).connect(master);
+      src.start(when);
+    };
+    snap(t, 2.6, 1800);
+    snap(t + 0.014, 1.2, 2800);
+    tone(2400, t, 0.008, { type: 'square', vol: 0.08, attack: 0.0005, glideTo: 1200 });
+    tone(170, t, 0.05, { vol: 0.35, attack: 0.001, glideTo: 80 });
+  }
+
+  return {
+    unlock,
+    // 正しく打てた音。combo で音程が上がり、tier（0〜3）で音色が重なる
+    key(combo, tier) {
+      const t = start(); if (t === null) return;
+      const f = penta(combo % 10), vol = 0.26 - (combo % 10) * 0.008, wet = tier >= 3;
+      click(t);
+      tone(f, t + 0.01, 0.1 + tier * 0.04, { type: 'triangle', vol: vol * 0.8, attack: 0.002, wet });
+      if (tier >= 1) tone(f * 2, t, 0.1 + tier * 0.03, { vol: vol * 0.35, wet });
+      if (tier >= 2) tone(f * 1.5, t + 0.015, 0.2, { vol: vol * 0.4, wet });
+    },
+    comboUp(tier) {
+      const t = start(0.05); if (t === null) return;
+      const base = [659.25, 783.99, 1046.5][tier - 1] || 1046.5;
+      [1, 1.25, 1.5, 2].forEach((m, i) => bell(base * m, t + i * 0.045, 0.45, 0.07));
+    },
+    miss() {
+      const t = start(); if (t === null) return;
+      tone(200, t, 0.16, { type: 'triangle', vol: 0.22, glideTo: 120 });
+    },
+    clear(perfect) {
+      const t = start(0.04); if (t === null) return;
+      [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => bell(f, t + i * 0.06, 0.7, 0.13));
+      if (perfect) [1318.5, 1568, 2093].forEach((f, i) => bell(f, t + 0.26 + i * 0.05, 0.5, 0.06));
+    },
+    pass() {
+      const t = start(); if (t === null) return;
+      bell(392, t, 0.3, 0.1); bell(329.6, t + 0.12, 0.4, 0.1);
+    },
+    count(go) {
+      const t = start(); if (t === null) return;
+      bell(go ? 1046.5 : 523.25, t, go ? 0.5 : 0.2, 0.12);
+    },
+    area() {
+      const t = start(0.05); if (t === null) return;
+      [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(f, t + i * 0.08, 0.15, { type: 'square', vol: 0.05 }));
+      [783.99, 1046.5, 1318.5].forEach(f => bell(f, t + 0.34, 1.2, 0.09));
+      tone(1568, t + 0.34, 0.8, { vol: 0.04, wet: true });
+    },
+    end() {
+      const t = start(); if (t === null) return;
+      [392, 523.25, 659.25, 783.99].forEach(f => bell(f, t, 1.2, 0.08));
+    },
+  };
+})();
+</script>
+<script>
+// ランキング（スコアの高い順、同点は正確さの高い順）
+window.MQ = window.MQ || {};
+MQ.ranking = {
+  // list に entry を加えて並べ直し、limit 件に切る。entry の順位（0始まり、圏外は -1）を返す
+  add(list, entry, limit = 100) {
+    list.push(entry);
+    list.sort((a, b) => b.score - a.score || (b.acc || 0) - (a.acc || 0));
+    if (list.length > limit) list.length = limit;
+    return list.indexOf(entry);
+  },
+  // 表示用の日時 "M/D H:MM"
+  stamp(d = new Date()) { return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; },
+};
+</script>
+<script>
+// 苦手の記録。weak は { 問題ID: 苦手度 }
+window.MQ = window.MQ || {};
+MQ.review = {
+  // まちがえた・パスした：苦手度を上げる
+  miss(weak, id) { weak[id] = (weak[id] || 0) + 1; },
+  // ノーミスで正解：苦手度を下げる。0 になったら（苦手そつぎょう）true
+  hit(weak, id) {
+    if (!weak[id]) return false;
+    if (--weak[id] > 0) return false;
+    delete weak[id];
+    return true;
+  },
+  // 出題の重み：苦手度が高いほど出やすい（上限あり）
+  weight: (weak, id, cap = 3) => 1 + Math.min(weak[id] || 0, cap),
+};
+</script>
+<script>
+// 画面まわりの共通の道具。画面は class="screen" の要素で、表示中の1つ以外に hidden を付ける
+window.MQ = window.MQ || {};
+MQ.ui = (() => {
+  const $ = s => document.querySelector(s);
+  const show = id => { document.querySelectorAll('.screen').forEach(el => el.classList.toggle('hidden', el.id !== id)); window.scrollTo(0, 0); };
+  const visible = id => { const el = document.getElementById(id); return !!el && !el.classList.contains('hidden'); };
+  // sel に合うボタンすべてに、クリックで fn(ボタン) を割り当てる
+  const bind = (sel, fn) => document.querySelectorAll(sel).forEach(b => b.onclick = () => fn(b));
+  // ランチャー（'launcher'）やゲーム（ゲームID）へのリンク先。dist では同じフォルダ、src を直接開いたときは src の中を指す
+  function href(target) {
+    const built = !document.querySelector('script[src]');
+    if (built) return target === 'launcher' ? 'index.html' : `${target}.html`;
+    const url = location.href, i = url.lastIndexOf('/src/');
+    const base = i >= 0 ? url.slice(0, i + 5) : './';
+    return base + (target === 'launcher' ? 'launcher/index.html' : `games/${target}/index.html`);
+  }
+  // ページ内の確認画面（confirm() の代わり。埋め込み先で confirm() が使えなくても動く）。
+  // 「はい」で onYes、「やめる」・Esc・外側のクリックで onNo を呼ぶ
+  function confirm(text, onYes, onNo) {
+    const box = document.createElement('div');
+    box.className = 'mq-confirm';
+    box.setAttribute('role', 'alertdialog');
+    box.innerHTML = '<div class="pbox"><p></p><div class="row"><button class="btn small sub no">やめる</button><button class="btn small yes">はい</button></div></div>';
+    box.querySelector('p').textContent = text;
+    const close = fn => { document.removeEventListener('keydown', onKey, true); box.remove(); if (fn) fn(); };
+    // 開いている間は、キーをゲーム側に渡さない（ボタンの Enter・Space・Tab はそのまま効く）
+    const onKey = e => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); close(onNo); } };
+    box.querySelector('.yes').onclick = () => close(onYes);
+    box.querySelector('.no').onclick = () => close(onNo);
+    box.onclick = e => { if (e.target === box) close(onNo); };
+    document.addEventListener('keydown', onKey, true);
+    document.body.appendChild(box);
+    box.querySelector('.no').focus();
+  }
+  // Esc：表示中の画面の上のバーに「もどる」があれば押す
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    const back = document.querySelector('.screen:not(.hidden) .topbar .back');
+    if (back) { e.preventDefault(); back.click(); }
+  });
+  return { $, show, visible, bind, href, confirm };
+})();
+</script>
+<script>
+// プレイヤー選択（名前のボタン列と新規登録欄）。label(名前) はボタンの中身の HTML。#players・#newPlayer・#nick・#addPlayer・#cancelNew を使う
+window.MQ = window.MQ || {};
+MQ.playerPicker = ({ current, onChange, label = n => MQ.util.esc(n) }) => {
+  const { $, bind } = MQ.ui, { esc } = MQ.util;
+  let adding = false;
+
+  function render() {
+    const names = MQ.series.names(), cur = current();
+    $('#players').innerHTML = names.map(n =>
+      `<button class="pchip${n === cur ? ' sel' : ''}" data-name="${esc(n)}">${label(n)}</button>`).join('') +
+      '<button class="pchip add" id="addChip">＋ あたらしいプレイヤー</button>';
+    bind('.pchip[data-name]', b => { adding = false; onChange(b.dataset.name, false); });
+    $('#addChip').onclick = () => { adding = true; render(); $('#nick').focus(); };
+    $('#newPlayer').classList.toggle('hidden', !(adding || !names.length));
+    $('#cancelNew').classList.toggle('hidden', !names.length);
+  }
+  function add() {
+    const name = $('#nick').value.trim().slice(0, 12);
+    if (!name) { $('#nick').focus(); return; }
+    MQ.series.add(name);
+    $('#nick').value = '';
+    adding = false;
+    onChange(name, true);
+  }
+  $('#addPlayer').onclick = add;
+  $('#cancelNew').onclick = () => { adding = false; $('#nick').value = ''; render(); };
+  $('#nick').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !MQ.util.isImeKey(e)) { e.preventDefault(); e.stopPropagation(); add(); }
+  });
+  return { render };
+};
+</script>
+<script>
+// ゲームのタイトル周りの共通部品：記録の読み書きとプロフィール、選んだ項目の保存、選択ボタン、タブ、ランキング表、せってい画面。
+// storage.js・ui.js の後に読み込む
+window.MQ = window.MQ || {};
+MQ.gameKit = (() => {
+  const { $, bind } = MQ.ui, { esc } = MQ.util;
+  const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+
+  // ゲームの記録（MQ.gameStore）。プロフィールは maps の項目をオブジェクトに、stats を既定値で補う
+  function data(STORE, { maps = [], stats = {} } = {}) {
+    let store = STORE.load();
+    return {
+      get store() { return store; },
+      save: () => STORE.save(store),
+      // このゲームの記録をすべて消す
+      reset() { store = STORE.fresh(); STORE.save(store); },
+      profileOf(nick, create) {
+        let p = store.players[nick];
+        if (!p || typeof p !== 'object') { p = {}; if (create) store.players[nick] = p; }
+        [...maps, 'prefs'].forEach(k => { p[k] = obj(p[k]); });
+        p.stats = { ...stats, ...obj(p.stats) };
+        return p;
+      },
+      rankList: key => (store.rankings[key] = Array.isArray(store.rankings[key]) ? store.rankings[key] : []),
+    };
+  }
+
+  // プレイヤーごとに覚えておく選択。fields = [{ key, get(), set(値), ok(値), def }]（前の項目に合うかを見るものは後ろに置く）。
+  // 覚えた値が使えないとき、def があればそれにもどし、なければ今の選択のままにする
+  function prefs(fields) {
+    return {
+      apply(pr) {
+        pr = obj(pr);
+        fields.forEach(f => { if (pr[f.key] !== undefined && f.ok(pr[f.key])) f.set(pr[f.key]); else if (f.def !== undefined) f.set(f.def); });
+      },
+      collect: () => Object.fromEntries(fields.map(f => [f.key, f.get()])),
+    };
+  }
+
+  // 選択ボタンの列（class="mode"、data-<attr>）。list = [{ id, name, off }]
+  function choices(sel, list, cur, attr, onPick) {
+    $(sel).innerHTML = list.map(x => `<button class="mode${x.id === cur ? ' sel' : ''}" data-${attr}="${esc(x.id)}"${x.off ? ' disabled' : ''}>${x.name}</button>`).join('');
+    bind(`${sel} .mode`, b => onPick(b.dataset[attr]));
+  }
+
+  // タブの列（class="tab"、data-<attr>）。list = [{ id, name }]
+  function tabs(sel, list, cur, onPick, attr = 'id') {
+    $(sel).innerHTML = list.map(x => `<button class="tab${x.id === cur ? ' sel' : ''}" data-${attr}="${esc(x.id)}">${x.name}</button>`).join('');
+    bind(`${sel} .tab`, b => onPick(b.dataset[attr]));
+  }
+
+  // ランキング表（上位10件）。cols = [[見出し, 行 => HTML, 数字なら true]]。順位・なまえ・日時は共通
+  function rankTable(sel, list, me, cols) {
+    list = list.slice(0, 10);
+    $(sel).innerHTML = list.length
+      ? `<table><tr><th>順位</th><th>なまえ</th>${cols.map(c => `<th>${c[0]}</th>`).join('')}<th>日時</th></tr>` +
+        list.map((r, i) => `<tr class="${r === me ? 'me' : ''}"><td>${i + 1}</td><td>${esc(r.nick)}</td>` +
+          cols.map(c => `<td${c[2] ? ' class="num"' : ''}>${c[1](r)}</td>`).join('') + `<td>${esc(r.time)}</td></tr>`).join('') + '</table>'
+      : '<p class="note">まだ記録がありません。</p>';
+  }
+
+  // せってい画面：効果音などの切りかえ（#se・#fx・#sound のうちあるもの）、プレイヤーごとの「このゲームの記録を消す」、#clearBtn（すべて消す）。
+  // opt = { data, gameId, name: ゲーム名, what: 消える記録の説明, who(名前) => HTML, note(プロフィール) => 文, onCleared(名前 | null) }
+  function settings({ data: D, gameId, name, what, who = esc, note, onCleared = () => {} }) {
+    const ids = ['sound', 'se', 'fx'].filter(id => document.getElementById(id));
+    ids.forEach(id => { $('#' + id).onchange = () => MQ.series.setSetting(id, $('#' + id).checked); });
+    function render() {
+      ids.forEach(id => { $('#' + id).checked = MQ.series.setting(id); });
+      const names = MQ.series.names();
+      $('#playerList').innerHTML = names.length ? names.map(n =>
+        `<div class="prow"><b>${who(n)}</b><span class="note">${note(D.profileOf(n))}</span>` +
+        `<button class="linkbtn" data-del="${esc(n)}">このゲームの記録を消す</button></div>`).join('') : '<p class="note">プレイヤーはまだいません。</p>';
+      bind('[data-del]', b => {
+        const n = b.dataset.del;
+        MQ.ui.confirm(`「${n}」の${name}の記録（${what}）を消しますか？プレイヤーは残ります。`, () => {
+          MQ.records.removeFrom(D.store, n);
+          MQ.series.setSummary(n, gameId, null);
+          D.save();
+          onCleared(n);
+          render();
+        });
+      });
+    }
+    $('#clearBtn').onclick = () => MQ.ui.confirm(`${name}の記録（${what}）をすべて消しますか？プレイヤーは残ります。`, () => {
+      D.reset();
+      MQ.series.clearSummaries(gameId);
+      onCleared(null);
+      render();
+    });
+    return { render };
+  }
+
+  return { data, prefs, choices, tabs, rankTable, settings };
+})();
+</script>
+<script>
+// 演出（Canvas の重ね描き）：弾、火花、浮き上がる文字、揺れ、フラッシュ。設定「派手な演出」がオフなら控えめにする。
+// 演出は見た目だけ。ゲームの進行は演出の終わりを待たない
+window.MQ = window.MQ || {};
+MQ.fx = (() => {
+  const full = () => MQ.series.setting('fx');
+
+  // container（position: relative の要素）に重ねるレイヤーを作る
+  function attach(container) {
+    const cv = document.createElement('canvas');
+    cv.className = 'fxlayer';
+    container.appendChild(cv);
+    let ctx = null;
+    try { ctx = cv.getContext('2d'); } catch (e) { ctx = null; }
+    let items = [], raf = 0, last = 0, w = 0, h = 0;
+
+    function fit() {
+      const r = container.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+      if (r.width === w && r.height === h) return;
+      w = r.width; h = r.height;
+      cv.width = Math.max(1, Math.round(w * dpr)); cv.height = Math.max(1, Math.round(h * dpr));
+      if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    function loop(t) {
+      const dt = Math.min(50, last ? t - last : 16); last = t;
+      fit();
+      ctx.clearRect(0, 0, w, h);
+      items = items.filter(it => { it.age += dt; return it.draw(it, dt) !== false && it.age < it.life; });
+      raf = items.length ? requestAnimationFrame(loop) : 0;
+      if (!raf) { last = 0; ctx.clearRect(0, 0, w, h); }
+    }
+    function add(it) {
+      if (!ctx) return;
+      items.push({ age: 0, ...it });
+      if (!raf) raf = requestAnimationFrame(loop);
+    }
+
+    // 子要素の中心（container からの座標）
+    function center(el) {
+      const a = container.getBoundingClientRect(), b = el.getBoundingClientRect();
+      return { x: b.left - a.left + b.width / 2, y: b.top - a.top + b.height / 2 };
+    }
+    // 火花：x, y から n 個の粒が飛び散る
+    function burst(x, y, { color = '#fde047', n = 18, speed = 0.35, size = 3, life = 550 } = {}) {
+      const k = full() ? n : Math.ceil(n / 4);
+      for (let i = 0; i < k; i++) {
+        const a = Math.random() * Math.PI * 2, v = speed * (0.4 + Math.random() * 0.8);
+        add({ life: life * (0.6 + Math.random() * 0.4), x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 0.08, s: size * (0.6 + Math.random() * 0.8),
+          draw(p, dt) {
+            p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 0.0006 * dt;
+            ctx.globalAlpha = 1 - p.age / p.life;
+            ctx.fillStyle = color;
+            ctx.beginPath(); ctx.arc(p.x, p.y, p.s, 0, Math.PI * 2); ctx.fill();
+            ctx.globalAlpha = 1;
+          } });
+      }
+    }
+    // 浮き上がる文字（ダメージや得点）
+    function text(x, y, str, { color = '#fff', size = 26, life = 900 } = {}) {
+      add({ life, draw(p) {
+        const k = p.age / p.life, s = size * (k < 0.15 ? 0.7 + k * 3 : 1.15 - k * 0.15);
+        ctx.globalAlpha = Math.min(1, 2.2 - k * 2.2);
+        ctx.font = `900 ${s}px "BIZ UDPGothic", "Meiryo", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(15,23,42,.85)';
+        ctx.strokeText(str, x, y - k * 40);
+        ctx.fillStyle = color; ctx.fillText(str, x, y - k * 40);
+        ctx.globalAlpha = 1;
+      } });
+    }
+    // 弾：(x1, y1) から (x2, y2) へ。着いたら onHit。bounce なら はね返る
+    function shot(x1, y1, x2, y2, { color = '#67e8f9', size = 6, ms = 180, onHit = null, bounce = false } = {}) {
+      let hit = false;
+      const fire = () => { if (!hit) { hit = true; if (onHit) onHit(); } };
+      if (!ctx) { setTimeout(fire, ms); return; }
+      add({ life: ms + (bounce ? 320 : 0), trail: [], draw(p) {
+        let x, y;
+        if (p.age < ms) { const k = p.age / ms; x = x1 + (x2 - x1) * k; y = y1 + (y2 - y1) * k - Math.sin(k * Math.PI) * 18; }
+        else { fire(); if (!bounce) return false; const k = (p.age - ms) / 320; x = x2 + 60 * k; y = y2 - 70 * k + 90 * k * k; }
+        p.trail.push([x, y]); if (p.trail.length > (full() ? 10 : 3)) p.trail.shift();
+        p.trail.forEach(([tx, ty], i) => {
+          ctx.globalAlpha = (i + 1) / p.trail.length * 0.5;
+          ctx.fillStyle = color;
+          ctx.beginPath(); ctx.arc(tx, ty, size * (i + 1) / p.trail.length, 0, Math.PI * 2); ctx.fill();
+        });
+        ctx.globalAlpha = 1;
+        ctx.shadowColor = color; ctx.shadowBlur = full() ? 14 : 0;
+        ctx.fillStyle = '#fff';
+        ctx.beginPath(); ctx.arc(x, y, size * 0.7, 0, Math.PI * 2); ctx.fill();
+        ctx.shadowBlur = 0;
+      } });
+    }
+    // 画面の揺れ・フラッシュ（ひかえめのときは出さない）
+    function shake(cls = 'fx-shake') {
+      if (!full()) return;
+      container.classList.remove('fx-shake', 'fx-shake-big'); void container.offsetWidth; container.classList.add(cls);
+    }
+    function flash(color = 'rgba(255,255,255,.7)', life = 250) {
+      if (!full()) return;
+      add({ life, draw(p) { ctx.globalAlpha = 1 - p.age / p.life; ctx.fillStyle = color; ctx.fillRect(0, 0, w, h); ctx.globalAlpha = 1; } });
+    }
+    function clear() { items = []; }
+    return { center, burst, text, shot, shake, flash, clear };
+  }
+  return { attach, full };
+})();
+</script>
+<script>
+// シリーズのゲーム一覧（ランチャーの島）。ゲームを足したらここに登録する。gear はその島で育つ主人公の装備（hero.js）
+window.MQ = window.MQ || {};
+MQ.ISLANDS = [
+  { subject: '英語', gear: { emoji: '🪄', name: 'つえ' }, emoji: '🗽', color: '#60a5fa', games: [
+    { id: 'english_typing', name: 'えいたんタイピング', icon: '⌨️', desc: '音と意味から英単語・英文を思い出して打つ' },
+  ] },
+  { subject: '算数・数学', gear: { emoji: '⚔️', name: 'つるぎ' }, emoji: '📐', color: '#f97316', games: [
+    { id: 'math_defense', name: 'けいさんディフェンス', icon: '🏰', desc: 'せまってくる敵の計算を解いて、お城を守る' },
+  ] },
+  { subject: '国語', gear: { emoji: '🪖', name: 'かぶと' }, emoji: '📜', color: '#f43f5e', games: [
+    { id: 'japanese_kanji_typing', name: 'かんじよみタイピング', icon: '🥷', desc: '漢字を見て、読みをローマ字で打つ' },
+  ] },
+  { subject: '社会', gear: { emoji: '🛡️', name: 'たて' }, emoji: '🗾', color: '#22c55e', games: [
+    { id: 'social_map', name: '地図ナビ', icon: '🧭', desc: '世界と日本の地図で、国・都道府県や山・川・名所の場所を思い出す' },
+  ] },
+  { subject: '理科', gear: { emoji: '💍', name: 'ゆびわ' }, emoji: '🔬', color: '#a855f7', games: [
+    { id: 'science_dungeon', name: 'りかダンジョン', icon: '⚗️', desc: '回路・分子・月・地層・血液などのしくみを動かすパズルで、モンスターをたおす' },
+  ] },
+];
+// ほかのゲームに統合したゲーム。主人公と履歴の記録は統合先のものとして読む（hero.js・history.js）。dex は図鑑のID「段階:エリア」の間に入れる名前
+MQ.MERGED_GAMES = {
+  social_world_map: { to: 'social_map', dex: 'world' },
+  social_japan_map: { to: 'social_map', dex: 'japan' },
+};
+</script>
+<script>
+// プレイの履歴（全ゲーム共通）：最後まで遊んだ1回ごとの結果。地図のがんばりカレンダー・教科のまとめと、各ゲームの成長グラフのもとになる
+window.MQ = window.MQ || {};
+MQ.history = (() => {
+  const STORE = MQ.gameStore('history', 1, () => ({ players: {}, rankings: {} }));
+  const MERGED = MQ.MERGED_GAMES || {};
+  const MAX = 2000;   // 1人あたりの保存件数（古いものから消す）
+  const num = v => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  const ymd = t => MQ.util.ymd(new Date(t));
+
+  // 形のちがう行は捨て、統合したゲームの行は統合先のものとして読む。行は { t: 時刻, g: ゲームID, s: 学年段階, n: 正解の数, a: 正確さ%, p: スコア, m: 補足（グラフの説明） }
+  function rows(d, name) {
+    const list = d.players[name];
+    return Array.isArray(list) ? list.filter(r => r && num(r.t) > 0 && typeof r.g === 'string').map(r => (MERGED[r.g] ? { ...r, g: MERGED[r.g].to } : r)) : [];
+  }
+  const toRow = r => ({ t: num(r.t) || Date.now(), g: String(r.game), s: String(r.stage || ''), n: Math.max(0, Math.round(num(r.solved))),
+    a: Math.max(0, Math.min(100, Math.round(num(r.acc)))), p: Math.max(0, Math.round(num(r.score))), m: String(r.note || '') });
+
+  // 1回分を足す。r = { game, stage, solved, acc, score, note }
+  function add(name, r) {
+    if (!name || !r || !r.game) return;
+    const d = STORE.load(), cur = rows(d, name);
+    cur.push(toRow(r));
+    cur.sort((a, b) => a.t - b.t);
+    if (cur.length > MAX) cur.splice(0, cur.length - MAX);
+    d.players[name] = cur;
+    STORE.save(d);
+  }
+  const list = (name, game) => rows(STORE.load(), name).filter(r => !game || r.g === game);
+
+  // 日ごとのまとめ { 'YYYY-MM-DD': { plays, solved, games: { ゲームID: 回数 } } }
+  function days(name) {
+    const out = {};
+    list(name).forEach(r => {
+      const k = ymd(r.t), d = out[k] || (out[k] = { plays: 0, solved: 0, games: {} });
+      d.plays++; d.solved += r.n; d.games[r.g] = (d.games[r.g] || 0) + 1;
+    });
+    return out;
+  }
+  const streak = name => MQ.util.streak(days(name));
+
+  // ゲームごとのまとめ（list は list(name) を渡すと読み直さない）
+  function summary(name, game, all = list(name)) {
+    const rs = all.filter(r => r.g === game), recent = rs.slice(-10);
+    return { plays: rs.length, solved: rs.reduce((a, r) => a + r.n, 0), last: rs.length ? rs[rs.length - 1].t : 0,
+      acc: recent.length ? Math.round(recent.reduce((a, r) => a + r.a, 0) / recent.length) : null };
+  }
+
+  return { add, list, days, streak, summary, key: STORE.key };
+})();
+</script>
+<script>
+// シリーズ共通の主人公：各ゲームの実績で経験値・レベル・装備・ぼうけん図鑑・称号・見た目が育つ。
+// 見た目と記録だけを変え、ゲームの難しさや得点には影響させない。games.js（MQ.ISLANDS）と history.js の後に読み込む。
+// 遊んだ日（連続日数・今日のボーナス）はプレイの履歴（MQ.history）から数える
+window.MQ = window.MQ || {};
+MQ.hero = (() => {
+  const { esc } = MQ.util;
+  const STORE = MQ.gameStore('hero', 1, () => ({ players: {}, rankings: {}, catalog: {} }));
+  const num = v => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.floor(Number(v)) : 0);
+  const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+
+  // 学年段階ごとの経験値の倍率
+  const GRADE = { e56: 1, j: 1.2, j1: 1.2, j2: 1.35, j3: 1.5 };
+  const EXP = { solved: 6, clean: 4, conquered: 20, boss: 50, firstFind: 100, daily: 30 };
+  const GEAR_TIERS = [
+    { need: 1, name: '見習いの' }, { need: 300, name: 'はがねの' }, { need: 1500, name: 'ミスリルの' }, { need: 5000, name: '伝説の' },
+  ];
+  const RANKS = [{ lv: 1, name: '見習い' }, { lv: 5, name: '戦士' }, { lv: 10, name: '勇者' }, { lv: 20, name: '英雄' }, { lv: 30, name: '伝説の勇者' }];
+  const MAX_LV = 99;
+  const needFor = lv => 100 + 50 * (lv - 1);   // lv から lv+1 に上がるのに要る経験値
+
+  function levelOf(exp) {
+    let lv = 1, rest = exp;
+    while (lv < MAX_LV && rest >= needFor(lv)) { rest -= needFor(lv); lv++; }
+    return { lv, into: rest, need: lv < MAX_LV ? needFor(lv) : 0 };
+  }
+  const rankOf = lv => RANKS.filter(r => lv >= r.lv).pop();
+
+  // ゲームのある島と、その島の装備
+  const islands = () => MQ.ISLANDS.filter(is => is.games.length && is.gear);
+  const islandOf = gameId => MQ.ISLANDS.find(is => is.games.some(g => g.id === gameId));
+  const tierOf = exp => GEAR_TIERS.filter(t => exp >= t.need).length;   // 0 = まだない
+
+  // 統合したゲーム（games.js）の図鑑のキー「ゲームID|段階:エリア」を、統合先のキーに直す
+  const MERGED = MQ.MERGED_GAMES || {};
+  function dexKey(key) {
+    const [game, id = ''] = key.split('|'), m = MERGED[game], [stage, ...area] = id.split(':');
+    return m ? `${m.to}|${[stage, m.dex, ...area].join(':')}` : key;
+  }
+
+  // 1人分の記録を、足りない項目を補った形にする（統合したゲームの分は統合先にまとめる）
+  function clean(p) {
+    p = obj(p);
+    const games = {};
+    Object.entries(obj(p.games)).forEach(([id, v]) => {
+      const to = MERGED[id] ? MERGED[id].to : id, g = games[to] || { exp: 0, plays: 0 };
+      games[to] = { exp: g.exp + num(obj(v).exp), plays: g.plays + num(obj(v).plays) };
+    });
+    const dex = {};
+    Object.entries(obj(p.dex)).forEach(([k, v]) => { dex[dexKey(k)] = { n: Math.max(1, num(obj(v).n)), at: num(obj(v).at) }; });
+    const titles = {};
+    Object.entries(obj(p.titles)).forEach(([k, v]) => { titles[k] = num(v); });
+    const looks = {};
+    Object.entries(obj(p.looks)).forEach(([k, v]) => { looks[k] = num(v); });
+    const out = { games, dex, titles, looks, look: typeof p.look === 'string' ? p.look : 'runner' };
+    ['exp', 'solved', 'clean', 'conquered', 'bosses', 'plays'].forEach(k => { out[k] = num(p[k]); });
+    return out;
+  }
+  const catalogOf = d => {
+    const out = {};
+    Object.entries(obj(d.catalog)).forEach(([id, list]) => {
+      if (Array.isArray(list)) out[id] = list.filter(x => x && typeof x.id === 'string').map(x => ({ id: x.id, emoji: String(x.emoji || '❓'), name: String(x.name || x.id) }));
+    });
+    return out;
+  };
+
+  // 称号。ok(s) の s は state() の返す形
+  const TITLES = [
+    { id: 'first', e: '🌱', name: 'はじめの一歩', hint: '1回あそぶ', ok: s => s.plays >= 1 },
+    { id: 'islands', e: '🗺️', name: '島めぐり', hint: 'すべての島であそぶ', ok: s => s.gear.every(g => g.tier >= 1) },
+    { id: 'streak3', e: '🔥', name: '3日つづけた', hint: '3日つづけてあそぶ', ok: s => s.streak >= 3 },
+    { id: 'streak7', e: '📅', name: '1週間つづけた', hint: '7日つづけてあそぶ', ok: s => s.streak >= 7 },
+    { id: 'days30', e: '🗓️', name: '30日の冒険', hint: 'あそんだ日が30日になる', ok: s => s.dayCount >= 30 },
+    { id: 'weak10', e: '🎯', name: '苦手ハンター', hint: '苦手を10回こくふくする', ok: s => s.conquered >= 10 },
+    { id: 'weak50', e: '🏹', name: '苦手キラー', hint: '苦手を50回こくふくする', ok: s => s.conquered >= 50 },
+    { id: 'boss1', e: '👑', name: 'ボスをたおした', hint: 'ボスを1回たおす', ok: s => s.bosses >= 1 },
+    { id: 'boss20', e: '⚔️', name: 'ボスハンター', hint: 'ボスを20回たおす', ok: s => s.bosses >= 20 },
+    { id: 'solve500', e: '✏️', name: '500問ソルバー', hint: '500問 正解する', ok: s => s.solved >= 500 },
+    { id: 'solve3000', e: '🎓', name: '物知り博士', hint: '3000問 正解する', ok: s => s.solved >= 3000 },
+    { id: 'lv10', e: '🦸', name: '一人前の勇者', hint: 'レベル10になる', ok: s => s.lv >= 10 },
+    { id: 'lv30', e: '🌟', name: '伝説の勇者', hint: 'レベル30になる', ok: s => s.lv >= 30 },
+    { id: 'gear3', e: '🛡️', name: 'ミスリル装備', hint: 'すべての装備をミスリルにする', ok: s => s.gear.every(g => g.tier >= 3) },
+    { id: 'gear4', e: '💎', name: '伝説の装備', hint: 'すべての装備を伝説にする', ok: s => s.gear.every(g => g.tier >= 4) },
+    { id: 'dex', e: '📖', name: '図鑑コンプリート', hint: 'すべてのゲームの図鑑をうめる', ok: s => s.dexAll },
+  ];
+
+  // 見た目（キャラクター）。ok(s) をみたすと選べるようになる。face はえいたんタイピングで走る向き
+  const LOOKS = [
+    { id: 'runner', e: '🏃', name: 'ランナー', need: '最初から', ok: () => true },
+    { id: 'dog', e: '🐕', name: 'いぬ', need: 'レベル3になる', ok: s => s.lv >= 3 },
+    { id: 'cat', e: '🐈', name: 'ねこ', need: '称号を3つ集める', ok: s => s.titleCount >= 3 },
+    { id: 'bike', e: '🚴', name: '自転車', need: '3日つづけてあそぶ', ok: s => s.streak >= 3 },
+    { id: 'horse', e: '🐎', name: 'うま', need: 'レベル10になる', ok: s => s.lv >= 10 },
+    { id: 'dino', e: '🦖', name: 'きょうりゅう', need: 'ボスを10回たおす', ok: s => s.bosses >= 10 },
+    { id: 'rocket', e: '🚀', name: 'ロケット', need: 'すべての島であそぶ', ok: s => s.gear.every(g => g.tier >= 1), face: 'rotate(45deg)' },
+    { id: 'dragon', e: '🐉', name: 'ドラゴン', need: 'どれかの装備をミスリルにする', ok: s => s.gear.some(g => g.tier >= 3) },
+    { id: 'unicorn', e: '🦄', name: 'ユニコーン', need: 'ぼうけん図鑑を半分うめる', ok: s => s.dexTotal > 0 && s.dexGot * 2 >= s.dexTotal },
+  ];
+
+  // 画面に出すための今の状態
+  function state(name, d = STORE.load()) {
+    const p = clean(obj(d.players)[name]), lvl = levelOf(p.exp), catalog = catalogOf(d);
+    const gear = islands().map(is => {
+      const exp = is.games.reduce((a, g) => a + (p.games[g.id] ? p.games[g.id].exp : 0), 0), tier = tierOf(exp);
+      const next = GEAR_TIERS[tier];
+      return { subject: is.subject, color: is.color, emoji: is.gear.emoji, slot: is.gear.name, exp, tier,
+        name: tier ? GEAR_TIERS[tier - 1].name + is.gear.name : '', toNext: next ? next.need - exp : 0 };
+    });
+    const pages = islands().flatMap(is => is.games.map(g => {
+      const list = catalog[g.id] || null;
+      return { game: g, list, got: list ? list.filter(x => p.dex[`${g.id}|${x.id}`]).length : 0 };
+    }));
+    const days = MQ.history.days(name);
+    const s = { ...p, ...lvl, rank: rankOf(lvl.lv), gear, pages, streak: MQ.util.streak(days), dayCount: Object.keys(days).length,
+      dexAll: pages.length > 0 && pages.every(pg => pg.list && pg.list.length && pg.got === pg.list.length),
+      dexGot: pages.reduce((a, pg) => a + pg.got, 0), dexTotal: pages.reduce((a, pg) => a + (pg.list ? pg.list.length : 0), 0),
+      titleCount: Object.keys(p.titles).length };
+    s.titleList = TITLES.map(t => ({ ...t, got: !!p.titles[t.id] }));
+    // 一度選べるようになった見た目は、条件を外れても（連続日数など）選べるまま
+    s.lookList = LOOKS.map(l => ({ ...l, got: !!p.looks[l.id] || l.ok(s) }));
+    s.look = s.lookList.find(l => l.id === p.look && l.got) || LOOKS[0];
+    return s;
+  }
+
+  // ゲームが自分の図鑑のページ（ボスなど）を登録する。中身が同じなら書き込まない
+  function register(gameId, items) {
+    const list = (items || []).filter(x => x && x.id).map(x => ({ id: String(x.id), emoji: String(x.emoji || '❓'), name: String(x.name || x.id) }));
+    const d = STORE.load(), cat = obj(d.catalog);
+    Object.keys(MERGED).forEach(id => { delete cat[id]; });
+    if (JSON.stringify(cat[gameId]) === JSON.stringify(list)) return;
+    cat[gameId] = list;
+    d.catalog = cat;
+    STORE.save(d);
+  }
+
+  // 1回のプレイの結果を受け取り、獲得したものを返す。
+  // r = { game, stage, solved（正解の数）, clean（そのうち補助なし・1回目で正解）, conquered（苦手をこくふく）, boss（たおしたら true）, found: [図鑑のID…],
+  //       acc（正確さ%）, score, note（履歴のグラフの説明） }。プレイの履歴（MQ.history）にも1回分を足す
+  function report(name, r) {
+    if (!name || !MQ.series.has(name) || !r || !r.game) return null;
+    const d = STORE.load();
+    d.players = obj(d.players);
+    const p = clean(d.players[name]), before = state(name, d);
+    const mul = GRADE[r.stage] || 1;
+    const solved = num(r.solved), cleanN = Math.min(num(r.clean), solved), conquered = num(r.conquered), boss = !!r.boss;
+    const today = MQ.history.days(name)[MQ.util.today()], daily = !(today && today.solved > 0);
+    const known = new Set(((catalogOf(d)[r.game]) || []).map(x => x.id));
+    const found = [...new Set(r.found || [])].filter(id => known.has(id));
+    const fresh = found.filter(id => !p.dex[`${r.game}|${id}`]);
+    const parts = [];
+    const add = (label, v) => { v = Math.round(v); if (v > 0) parts.push([label, v]); };
+    add(`正解 ${solved}`, (solved * EXP.solved + cleanN * EXP.clean) * mul);
+    add(`苦手こくふく ${conquered}`, conquered * EXP.conquered * mul);
+    if (boss) add('ボスげきは', EXP.boss * mul);
+    if (fresh.length) add(`図鑑に新しく ${fresh.length}`, fresh.length * EXP.firstFind);
+    if (daily && (solved || boss)) add('今日のボーナス', EXP.daily);
+    const gained = parts.reduce((a, x) => a + x[1], 0);
+
+    p.exp += gained; p.solved += solved; p.clean += cleanN; p.conquered += conquered; p.bosses += boss ? 1 : 0; p.plays++;
+    MQ.history.add(name, { game: r.game, stage: r.stage, solved, acc: r.acc, score: r.score, note: r.note });
+    const gs = p.games[r.game] = p.games[r.game] || { exp: 0, plays: 0 };
+    gs.exp += gained; gs.plays++;
+    found.forEach(id => { const k = `${r.game}|${id}`; p.dex[k] = p.dex[k] ? { ...p.dex[k], n: p.dex[k].n + 1 } : { n: 1, at: Date.now() }; });
+    d.players[name] = p;
+    const after = state(name, d);
+    const newTitles = TITLES.filter(t => !p.titles[t.id] && t.ok(after));
+    newTitles.forEach(t => { p.titles[t.id] = Date.now(); });
+    const withTitles = state(name, d), newLooks = withTitles.lookList.filter(l => l.got && !p.looks[l.id] && !before.lookList.find(b => b.id === l.id).got);
+    withTitles.lookList.forEach(l => { if (l.got && !p.looks[l.id]) p.looks[l.id] = Date.now(); });
+    STORE.save(d);
+
+    const cat = catalogOf(d)[r.game] || [];
+    return {
+      name, exp: gained, parts, before: before.lv, after: after.lv, state: state(name, d),
+      gear: after.gear.filter((g, i) => g.tier > before.gear[i].tier),
+      found: fresh.map(id => cat.find(x => x.id === id)).filter(Boolean),
+      titles: newTitles, looks: newLooks,
+    };
+  }
+
+  // 見た目を選ぶ。選べない見た目なら false
+  function setLook(name, id) {
+    const d = STORE.load();
+    if (!obj(d.players)[name] || !state(name, d).lookList.some(l => l.id === id && l.got)) return false;
+    d.players[name] = { ...clean(d.players[name]), look: id };
+    return STORE.save(d);
+  }
+  const look = name => { try { return state(name).look; } catch (e) { return LOOKS[0]; } };
+
+  // 経験値のバー
+  const bar = s => `<div class="hero-xp" title="${s.need ? `つぎのレベルまで ${s.need - s.into}` : 'さいこうレベル'}"><i style="width:${s.need ? Math.round(s.into / s.need * 100) : 100}%"></i></div>`;
+  const gearChip = g => `<span class="hero-gear t${g.tier}" style="--c:${g.color}" title="${esc(g.tier ? g.name : `${g.subject}の島で手に入る${g.slot}`)}">${g.tier ? g.emoji : '・'}</span>`;
+
+  // 主人公の小さなカード（地図のプレイヤーの下に出す）
+  function cardHtml(name) {
+    const s = state(name);
+    return `<div class="hero-card"><span class="hero-ava">${s.look.e}</span><div class="hero-main">` +
+      `<b>${esc(name)}</b> <span class="hero-lv">Lv.${s.lv}</span> <span class="note">${esc(s.rank.name)}</span>${bar(s)}` +
+      `<div class="hero-gears">${s.gear.map(gearChip).join('')}</div></div></div>`;
+  }
+
+  // ゲームの結果画面に出す、今回の獲得
+  function gainHtml(r) {
+    if (!r) return '';
+    const s = r.state, lines = [];
+    if (r.after > r.before) lines.push(`<p class="hero-up">⬆️ レベルアップ！ Lv.${r.before} → Lv.${r.after}</p>`);
+    r.gear.forEach(g => lines.push(`<p>${g.emoji} 新しい装備「${esc(g.name)}」を手に入れた！</p>`));
+    r.found.forEach(x => lines.push(`<p>📖 ぼうけん図鑑に「${x.emoji} ${esc(x.name)}」</p>`));
+    r.titles.forEach(t => lines.push(`<p>🏅 称号「${t.e} ${esc(t.name)}」</p>`));
+    r.looks.forEach(l => lines.push(`<p>🎉 新しい見た目「${l.e} ${esc(l.name)}」が選べるようになった！（地図の「ぼうけんの記録」で選べます）</p>`));
+    return `<div class="hero-gain"><div class="hero-row"><span class="hero-ava">${s.look.e}</span><b>${esc(r.name)}</b>` +
+      `<span class="hero-lv">Lv.${s.lv}</span><span class="hero-exp">+${r.exp} EXP</span></div>${bar(s)}` +
+      `<p class="note">${r.parts.map(([l, v]) => `${esc(l)} +${v}`).join('・') || '正解すると経験値が入るよ'}</p>${lines.join('')}</div>`;
+  }
+
+  // report して結果画面用の HTML を返す。主人公の記録で失敗しても、ゲームの結果画面は止めない
+  function result(name, r) { try { return gainHtml(report(name, r)); } catch (e) { return ''; } }
+
+  return { state, register, report, result, setLook, look, cardHtml, gainHtml, levelOf, TITLES, GEAR_TIERS, EXP, key: STORE.key };
+})();
+</script>
+<script>
+// ゲームの「きろく」画面（全ゲーム共通の見た目）：まとめ・学習の記録・成長グラフ・苦手の一覧。
+// 遊んだ日のカレンダーは地図の「きろく」にある。history.js の後に読み込む
+window.MQ = window.MQ || {};
+MQ.recordView = (() => {
+  const { esc } = MQ.util;
+  const fmtMD = t => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()}`; };
+
+  function niceMax(v) {
+    if (v <= 0) return 100;
+    const step = Math.pow(10, Math.floor(Math.log10(v)));
+    return Math.ceil(v / step) * step;
+  }
+
+  // 折れ線グラフ。rows = [{ t, y, … }]、opt = { color, max, label, tip(row) }
+  function lineChart(el, rows, opt) {
+    if (!rows.length) { el.innerHTML = '<p class="note">まだ記録がありません。</p>'; return; }
+    const W = 860, H = 210, L = 48, R = 16, T = 14, B = 30, n = rows.length;
+    const x = i => n === 1 ? (L + W - R) / 2 : L + i * (W - L - R) / (n - 1);
+    const top = opt.max || niceMax(Math.max(...rows.map(r => r.y)));
+    const y = v => T + (H - T - B) * (1 - v / top);
+    let g = '';
+    for (let k = 0; k <= 4; k++) {
+      const v = top * k / 4;
+      g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#e2e8f0" stroke-width="1"/>` +
+        `<text x="${L - 8}" y="${y(v) + 4}" text-anchor="end" font-size="12" fill="#64748b">${Math.round(v)}</text>`;
+    }
+    g += `<text x="${x(0)}" y="${H - 8}" text-anchor="${n === 1 ? 'middle' : 'start'}" font-size="12" fill="#64748b">${fmtMD(rows[0].t)}</text>`;
+    if (n > 1) g += `<text x="${x(n - 1)}" y="${H - 8}" text-anchor="end" font-size="12" fill="#64748b">${fmtMD(rows[n - 1].t)}</text>`;
+    g += `<polyline points="${rows.map((r, i) => `${x(i)},${y(r.y)}`).join(' ')}" fill="none" stroke="${opt.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    rows.forEach((r, i) => {
+      g += `<circle cx="${x(i)}" cy="${y(r.y)}" r="4" fill="${opt.color}" stroke="#fff" stroke-width="2"/>` +
+        `<circle class="hit" data-i="${i}" cx="${x(i)}" cy="${y(r.y)}" r="14" fill="transparent"/>`;
+    });
+    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(opt.label)}">${g}</svg><div class="tip hidden"></div>`;
+    const tip = el.querySelector('.tip'), svg = el.querySelector('svg');
+    el.querySelectorAll('.hit').forEach(c => {
+      c.onmouseenter = () => {
+        const r = rows[c.dataset.i], sc = svg.clientWidth / W;
+        tip.innerHTML = opt.tip(r);
+        tip.style.left = (x(+c.dataset.i) * sc) + 'px';
+        tip.style.top = (y(r.y) * sc) + 'px';
+        tip.classList.remove('hidden');
+      };
+      c.onmouseleave = () => tip.classList.add('hidden');
+    });
+  }
+
+  // el に「きろく」を描く。o = { name, game, stages: [{ id, name }], stage（最初に開く段階）, learnTitle, learn: [{ label, got, total }],
+  //   weakTitle, weak(段階ID) → [{ q, a, n }], say(苦手の行)（あれば 🔊 ボタンを出す） }
+  function render(el, o) {
+    if (!o.name) { el.innerHTML = '<p class="lead">まずタイトル画面でプレイヤーをとうろくしてね。</p>'; return; }
+    const sum = MQ.history.summary(o.name, o.game);
+    const last = sum.last ? new Date(sum.last) : null;
+    const tiles = [
+      ['遊んだ回数', `${sum.plays}回`], ['正解した数', `${sum.solved.toLocaleString()}`],
+      ['最近10回の正確さ', sum.acc === null ? '-' : `${sum.acc}%`], ['最後に遊んだ日', last ? `${last.getMonth() + 1}/${last.getDate()}` : '-'],
+    ];
+    const learn = (o.learn || []).map(l => `<div class="learnrow"><b>${esc(l.label)}</b><div class="learnbar"><i style="width:${l.total ? Math.round(l.got / l.total * 100) : 0}%"></i></div>` +
+      `<span>${l.got} / ${l.total}</span></div>`).join('');
+    el.innerHTML = `<p class="lead">${esc(o.name)} のきろく　<span class="note">遊んだ日のカレンダーは、地図の「📅 きろく」で見られます。</span></p>` +
+      `<div class="tiles">${tiles.map(([k, v]) => `<div class="tile"><span>${k}</span><b>${v}</b></div>`).join('')}</div>` +
+      (learn ? `<div class="cols"><div><h2>${esc(o.learnTitle || '学習の記録')}</h2><div class="learn">${learn}</div></div>` : '<div>') +
+      '<div><h2>成長グラフ</h2><div class="tabs rv-tabs"></div><h3>スコア</h3><div class="chart rv-score"></div><h3>正確さ（%）</h3><div class="chart rv-acc"></div>' +
+      '<p class="note">その段階で最後まで遊んだ、最近の30回分です。点に乗せるとくわしく見られます。</p>' +
+      `<h2>${esc(o.weakTitle || '苦手')}</h2><ul class="missed rv-weak"></ul></div></div>`;
+    let stage = o.stages.some(s => s.id === o.stage) ? o.stage : (o.stages[0] || {}).id;
+    const all = MQ.history.list(o.name, o.game);
+    const draw = () => {
+      const tabs = el.querySelector('.rv-tabs');
+      tabs.innerHTML = o.stages.map(s => `<button class="tab${s.id === stage ? ' sel' : ''}" data-id="${esc(s.id)}">${esc(s.name)}</button>`).join('');
+      tabs.querySelectorAll('.tab').forEach(b => { b.onclick = () => { stage = b.dataset.id; draw(); }; });
+      const rows = all.filter(r => r.s === stage).slice(-30);
+      const tip = (r, main) => `${fmtMD(r.t)}${r.m ? '　' + esc(r.m) : ''}<br>${main}`;
+      lineChart(el.querySelector('.rv-score'), rows.map(r => ({ ...r, y: r.p })), { color: '#2563eb', label: 'スコアの推移', tip: r => tip(r, `スコア <b>${r.p}</b>・正解 ${r.n}`) });
+      lineChart(el.querySelector('.rv-acc'), rows.map(r => ({ ...r, y: r.a })), { color: '#16a34a', max: 100, label: '正確さの推移', tip: r => tip(r, `正確さ <b>${r.a}%</b>`) });
+      let weak = [];
+      try { weak = (o.weak ? o.weak(stage) : []).slice(0, 15); } catch (e) { weak = []; }
+      const ul = el.querySelector('.rv-weak');
+      ul.innerHTML = weak.length
+        ? weak.map((w, i) => `<li>${o.say ? `<button class="say" data-i="${i}">🔊</button>` : ''}<span class="q">${esc(w.q)}</span><span class="a">${esc(w.a || '')}</span><span class="note">ミス ${w.n}回分</span></li>`).join('')
+        : '<li class="note">この段階の苦手はありません。</li>';
+      if (o.say) ul.querySelectorAll('.say').forEach(b => { b.onclick = () => o.say(weak[b.dataset.i]); });
+    };
+    draw();
+  }
+
+  return { render, lineChart };
+})();
+</script>
+<script>
+// バトルの進行の部品：中断で止まる待ち時間、カウントダウン、ウェーブの進み具合、体力の目もり、大きな文字、
+// 正解・まちがいの記録、よく使う演出のまとまり
+window.MQ = window.MQ || {};
+MQ.battle = (() => {
+  // 待ち時間の列。step(ms) を一定間隔で呼ぶ。待ちがあるあいだは true を返す（中断中は step を呼ばない）
+  function timeline() {
+    let waits = [];
+    return {
+      wait(ms, fn) { waits.push({ ms, fn }); },
+      step(ms) {
+        if (!waits.length) return false;
+        const w = waits[0];
+        w.ms -= ms;
+        if (w.ms <= 0) { waits.shift(); w.fn(); }
+        return true;
+      },
+      clear() { waits = []; },
+    };
+  }
+  function banner(el, text, cls = '') {
+    el.textContent = text;
+    el.className = 'battle-banner'; void el.offsetWidth; el.className = 'battle-banner show ' + cls;
+  }
+  // waves はウェーブごとの敵の数。wave がウェーブ数と同じならボス戦
+  function waveTrack(el, waves, wave, bossIcon) {
+    el.innerHTML = waves.map((_, i) => `<i class="${i < wave ? 'done' : i === wave ? 'now' : ''}">W${i + 1}</i>`).join('') +
+      `<i class="${wave >= waves.length ? 'now' : ''}">${bossIcon}</i>`;
+  }
+  function segs(el, max, cur) {
+    el.innerHTML = Array.from({ length: max }, (_, i) => `<i class="seg${i < cur ? '' : ' lost'}"></i>`).join('');
+  }
+  // 3・2・1・スタート！ wait は timeline の wait
+  function countdown(el, n, wait, onDone) {
+    el.classList.remove('hidden');
+    el.textContent = n || 'スタート！';
+    MQ.sound.count(!n);
+    if (n) wait(700, () => countdown(el, n - 1, wait, onDone));
+    else wait(500, () => { el.classList.add('hidden'); onDone(); });
+  }
+  // アニメーションのクラスを付け直して、もう一度動かす
+  function replay(el, cls) {
+    if (!el) return;
+    el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls);
+  }
+
+  // 1問をたおしたときの記録（解いた数・補助なし・コンボ・苦手のこくふく・なれ度）。g はプレイの状態、weak・mastery はその問題の表
+  function solve(g, { clean, hinted, weak, mastery, id, max }) {
+    g.solved++;
+    if (clean && !hinted) g.unaided++;
+    if (!clean) return;
+    g.combo++; g.clean++;
+    g.maxCombo = Math.max(g.maxCombo, g.combo);
+    if (MQ.review.hit(weak, id)) g.conquered++;
+    mastery[id] = Math.min((mastery[id] || 0) + 1, max);
+  }
+  // まちがえた問題を苦手として記録する（1問につき1回）。なれ度は「慣れた」の手前まで下げる
+  function miss(g, c, { weak, mastery, id, master, how }) {
+    if (c.missed) return false;
+    c.missed = true;
+    MQ.review.miss(weak, id);
+    mastery[id] = Math.max(0, Math.min((mastery[id] || 0) - 1, master - 1));
+    g.missed.push({ item: c.item, how });
+    return true;
+  }
+  // 次の敵へ。ウェーブの敵がいなくなったら次のウェーブ（最後のあとはボス戦）
+  function next(g, spawn, startWave) {
+    g.left--;
+    if (g.left > 0) { spawn(); return; }
+    g.wave++;
+    startWave();
+  }
+
+  // よく使う演出のまとまり。fx は MQ.fx.attach の返すもの、b は fx.center の返す位置
+  function effects(fx) {
+    return {
+      bossIn() { fx.shake('fx-shake-big'); fx.flash('rgba(219,39,119,.35)', 500); },
+      enemyDown(b, text, tier, color, { dy = 30, n = 18, speed = 0.32, speedStep = 0.05, size = 26 } = {}) {
+        fx.burst(b.x, b.y, { color, n: n + tier * 8, speed: speed + tier * speedStep });
+        fx.text(b.x, b.y + dy, text, { color, size: size + tier * 4 });
+      },
+      bossHurt(b, pts, tier, { dy = -40, size = 26 } = {}) {
+        fx.burst(b.x, b.y, { color: '#f472b6', n: 24 + tier * 8, speed: 0.4 });
+        fx.text(b.x, b.y + dy, `ダメージ！ +${pts}`, { color: '#fbcfe8', size });
+        fx.flash('rgba(244,114,182,.25)', 200);
+        fx.shake();
+      },
+      bossDown(b, offsets = [[-30, 20], [25, 30], [0, 10]]) {
+        ['#f472b6', '#facc15', '#fff'].forEach((color, i) => fx.burst(b.x + offsets[i][0], b.y + offsets[i][1], { color, n: 30, speed: 0.5, size: 4, life: 900 }));
+        fx.flash('rgba(255,255,255,.8)', 400);
+        fx.shake('fx-shake-big');
+      },
+      rage(field) { field.classList.add('rage'); fx.flash('rgba(239,68,68,.4)', 400); fx.shake('fx-shake-big'); },
+      counter(b) { fx.text(b.x - 40, b.y - 30, '反撃のため！', { color: '#fca5a5', size: 22 }); fx.shake(); },
+      // 体力の回復。el は回復する味方（主人公・お城など）
+      heal(el, text, dx, dy) {
+        const c = fx.center(el);
+        fx.burst(c.x, c.y, { color: '#4ade80', n: 14 });
+        fx.text(c.x + dx, c.y + dy, text, { color: '#86efac', size: 22 });
+      },
+      // 攻撃を受けた
+      hurt(el, text, dx, dy) {
+        const k = fx.center(el);
+        fx.burst(k.x, k.y, { color: '#f97316', n: 26, speed: 0.45, size: 4 });
+        fx.text(k.x + dx, k.y + dy, text, { color: '#fca5a5', size: 26 });
+        fx.flash('rgba(239,68,68,.45)', 350);
+        fx.shake('fx-shake-big');
+        replay(el, 'hit');
+      },
+    };
+  }
+  // 1回のバトルの結果を記録（ベスト・はじめてのクリア・合計・ランキング・地図の一言・主人公）に入れ、結果画面を出す。
+  // ランキングに入れた行（0点なら null）を返す。o の項目は docs/development.md の battle.js の欄
+  let shownAt = 0;
+  function result(g, o) {
+    const p = g.p, { key, clear, data } = o, $ = MQ.ui.$;
+    const { life = g.hp, ok = g.clean, clean = g.unaided, news = [] } = o;
+    if (clear) g.score += life * 300 + 500;
+    const acc = g.faced ? Math.round(ok / g.faced * 100) : 0;
+    const wave = o.waves ? Math.min(g.wave + 1, o.waves) : 0;
+    if (o.firstClear && clear && !p.cleared[key]) { p.cleared[key] = true; news.push(['best', `👑 ${o.firstClear}を はじめてクリア！`]); }
+    if (g.score > (p.best[key] || 0)) { if (p.best[key]) news.push(['best', `🎉 自己ベスト更新！（前回 ${p.best[key]}）`]); p.best[key] = g.score; }
+    p.stats.plays++;
+    p.stats.defeated += g.defeated;
+    p.stats.maxCombo = Math.max(p.stats.maxCombo, g.maxCombo);
+    p.stats.bestScore = Math.max(p.stats.bestScore, g.score);
+    const entry = g.score > 0 ? { nick: g.nick, score: g.score, acc, ...(o.entry || { wave, clear }), time: MQ.ranking.stamp() } : null;
+    const rank = entry ? MQ.ranking.add(data.rankList(key), entry) : -1;
+    data.save();
+    MQ.series.setSummary(g.nick, o.game, o.summary ? o.summary(p) : crowns(p, o.unit));
+    $('#resHero').innerHTML = MQ.hero.result(g.nick, { game: o.game, stage: g.stage, solved: g.solved, clean, conquered: g.conquered, boss: clear,
+      found: clear ? [o.dex || key] : [], acc, score: g.score, note: o.note });
+
+    const [reachSel, reach] = o.reach || ['#resWave', clear ? 'ボス撃破' : o.inBoss ? 'ボス' : `ウェーブ${wave}`];
+    $('#resArea').textContent = o.title;
+    $('#resClear').textContent = clear ? o.won || '👑 ボスをたおした！' : o.lost || '💥 力つきた…';
+    $('#resScore').textContent = g.score;
+    $('#resRank').textContent = rank >= 0 ? `ランキング ${rank + 1}位` : '';
+    $('#resNews').innerHTML = news.map(([c, t]) => `<p class="${c}">${MQ.util.esc(t)}</p>`).join('');
+    $('#resDefeated').textContent = g.defeated;
+    $('#resAcc').textContent = `${acc}%`;
+    $('#resCombo').textContent = g.maxCombo;
+    $(reachSel).textContent = reach;
+    $('#resMissed').innerHTML = g.missed.length ? g.missed.map(o.missed).join('')
+      : `<li class="note">${o.none || 'まちがえた問題はありません。すばらしい！'}</li>`;
+    if (o.then) o.then();
+    shownAt = Date.now();
+    MQ.ui.show('result');
+    MQ.sound.end();
+    return entry;
+  }
+  // 結果画面を出してすぐの Enter（プレイ中に押していたもの）で次へ進まないための待ち
+  const resultReady = () => Date.now() - shownAt > 600;
+  // 地図に出す一言：ベストとクリアした数（unit はエリア・ダンジョンなど）
+  function crowns(p, unit) {
+    const best = Math.max(0, ...Object.values(p.best).map(Number).filter(Number.isFinite)), n = Object.keys(p.cleared).length;
+    if (!best) return `${p.stats.plays}回 あそんだ`;
+    return `ベスト ${best}点` + (n ? `・👑 ${n}${unit}` : '');
+  }
+  return { timeline, banner, waveTrack, segs, countdown, replay, solve, miss, next, effects, result, resultReady };
+})();
+</script>
+<script>
+// ローマ字入力の判定：ひらがなの読みに対して、打ち方のゆれ（shi/si、n/nn、っ の重ね打ち など）を認めながら1キーずつ判定する
+window.MQ = window.MQ || {};
+MQ.romaji = (() => {
+  const BASE = {
+    あ: 'a', い: 'i', う: 'u', え: 'e', お: 'o',
+    か: 'ka', き: 'ki', く: 'ku', け: 'ke', こ: 'ko', が: 'ga', ぎ: 'gi', ぐ: 'gu', げ: 'ge', ご: 'go',
+    さ: 'sa', し: 'shi si', す: 'su', せ: 'se', そ: 'so', ざ: 'za', じ: 'ji zi', ず: 'zu', ぜ: 'ze', ぞ: 'zo',
+    た: 'ta', ち: 'chi ti', つ: 'tsu tu', て: 'te', と: 'to', だ: 'da', ぢ: 'di', づ: 'du', で: 'de', ど: 'do',
+    な: 'na', に: 'ni', ぬ: 'nu', ね: 'ne', の: 'no',
+    は: 'ha', ひ: 'hi', ふ: 'fu hu', へ: 'he', ほ: 'ho', ば: 'ba', び: 'bi', ぶ: 'bu', べ: 'be', ぼ: 'bo', ぱ: 'pa', ぴ: 'pi', ぷ: 'pu', ぺ: 'pe', ぽ: 'po',
+    ま: 'ma', み: 'mi', む: 'mu', め: 'me', も: 'mo', や: 'ya', ゆ: 'yu', よ: 'yo',
+    ら: 'ra', り: 'ri', る: 'ru', れ: 're', ろ: 'ro', わ: 'wa', を: 'wo', ゔ: 'vu',
+    ぁ: 'xa la', ぃ: 'xi li', ぅ: 'xu lu', ぇ: 'xe le', ぉ: 'xo lo', ゃ: 'xya lya', ゅ: 'xyu lyu', ょ: 'xyo lyo', ゎ: 'xwa lwa',
+    っ: 'xtu ltu xtsu ltsu', ー: '-',
+  };
+  // 拗音など2文字でひとまとまりの打ち方
+  const COMBO = {
+    しゃ: 'sha sya', しゅ: 'shu syu', しぇ: 'she sye', しょ: 'sho syo', じゃ: 'ja jya zya', じゅ: 'ju jyu zyu', じぇ: 'je jye zye', じょ: 'jo jyo zyo',
+    ちゃ: 'cha tya cya', ちゅ: 'chu tyu cyu', ちぇ: 'che tye cye', ちょ: 'cho tyo cyo', ぢゃ: 'dya', ぢゅ: 'dyu', ぢょ: 'dyo',
+    ふぁ: 'fa', ふぃ: 'fi', ふぇ: 'fe', ふぉ: 'fo', てぃ: 'thi', でぃ: 'dhi', うぃ: 'wi', うぇ: 'we', ゔぁ: 'va',
+  };
+  'き:k ぎ:g に:n ひ:h び:b ぴ:p み:m り:r'.split(' ').forEach(p => {
+    const [k, c] = p.split(':');
+    ['ゃ:a', 'ゅ:u', 'ょ:o'].forEach(s => { const [y, v] = s.split(':'); COMBO[k + y] = `${c}y${v}`; });
+  });
+  const alts = s => s.split(' ');
+  const VOWEL_START = /^[aiueony]/;
+
+  // ひらがなを、打ち方の候補を持つ単位に分ける
+  function units(kana) {
+    const out = [];
+    for (let i = 0; i < kana.length;) {
+      const two = kana.slice(i, i + 2), c = kana[i];
+      if (COMBO[two]) {
+        // まとめて打つほか、1文字ずつ（き＋ゃ）でもよい
+        const sep = alts(BASE[two[0]]).flatMap(a => alts(BASE[two[1]]).map(b => a + b));
+        out.push({ kana: two, alts: [...alts(COMBO[two]), ...sep] }); i += 2; continue;
+      }
+      if (!BASE[c] && c !== 'ん') throw new Error(`読めない文字: ${c}`);
+      out.push({ kana: c, alts: c === 'ん' ? null : alts(BASE[c]) }); i++;
+    }
+    // ん：次が母音・な行・や行でなければ n 1つでもよい（最後の ん も n でよい）
+    out.forEach((u, i) => {
+      if (u.kana !== 'ん') return;
+      const next = out[i + 1];
+      u.alts = ['nn', "n'", 'xn'];
+      if (!next || (next.alts && next.alts.every(a => !VOWEL_START.test(a)))) u.alts.unshift('n');
+    });
+    // っ：次の単位の子音を重ねてもよい
+    for (let i = out.length - 2; i >= 0; i--) {
+      if (out[i].kana !== 'っ') continue;
+      const next = out[i + 1], dbl = next.alts.filter(a => /^[bcdfghjklmpqrstvwxyz]/.test(a) && a[0] !== 'n').map(a => a[0] + a);
+      next.alts.filter(a => a.startsWith('ch')).forEach(a => dbl.push('t' + a));
+      out.splice(i, 2, { kana: 'っ' + next.kana, alts: [...dbl, ...out[i].alts.flatMap(x => next.alts.map(a => x + a))] });
+    }
+    return out;
+  }
+
+  // 1つの読みを打つ判定。input(key) は 'ok' | 'miss' | 'done' を返す
+  function matcher(kana) {
+    const us = units(kana);
+    let i = 0, buf = '';
+    const finish = () => { i++; buf = ''; };
+    // まちがったキーでは状態を変えない
+    function input(key) {
+      const save = [i, buf], r = step(key.toLowerCase());
+      if (r === 'miss') [i, buf] = save;
+      return r;
+    }
+    function step(k) {
+      for (;;) {
+        if (i >= us.length) return 'miss';
+        const u = us[i], nb = buf + k, cands = u.alts.filter(a => a.startsWith(nb));
+        if (cands.length) {
+          buf = nb;
+          const exact = cands.includes(nb), longer = cands.some(a => a.length > nb.length);
+          // 最後の単位は、ちょうど打てた時点で終わり（ん の n など）
+          if (exact && (!longer || i === us.length - 1)) finish();
+          return i >= us.length ? 'done' : 'ok';
+        }
+        // 「n」のあとに次の子音が来たときなど：打ちかけの単位がちょうど終わっていれば、次の単位で読み直す
+        if (buf && u.alts.includes(buf)) { finish(); continue; }
+        return 'miss';
+      }
+    }
+    return {
+      input,
+      get done() { return i >= us.length; },
+      get typed() { return us.slice(0, i).map(u => u.kana).join(''); },
+      get buf() { return buf; },
+      get rest() { return us.slice(i).map(u => u.kana).join(''); },
+      // 次に打つかな（ヒント用）
+      get next() { return i < us.length ? us[i].kana : ''; },
+      get pos() { return i; },
+    };
+  }
+
+  // 読みが2つ以上ある言葉：どれかに合っていればよい。合わなくなった読みは外す
+  function multi(readings) {
+    let ms = readings.map(matcher);
+    return {
+      input(key) {
+        const rs = ms.map(m => [m, m.input(key)]);
+        const okd = rs.filter(([, r]) => r !== 'miss');
+        if (!okd.length) return 'miss';
+        ms = okd.map(([m]) => m);
+        return okd.some(([, r]) => r === 'done') ? 'done' : 'ok';
+      },
+      get lead() { return ms.reduce((a, b) => (b.typed.length > a.typed.length ? b : a)); },
+    };
+  }
+
+  // いちばん標準的な打ち方（ヘボン式寄り）
+  const canon = kana => units(kana).map(u => u.alts[0]).join('');
+  const valid = kana => { try { units(kana); return true; } catch (e) { return false; } };
+
+  return { matcher, multi, canon, valid };
+})();
+</script>
+<script>
+// 問題データ：1行 = 言葉|よみ（読みが2つ以上あるときは / で区切る）
+// 「## エリアID エリア名」の見出しのあとがそのエリアの言葉
+window.GAME_DATA = window.GAME_DATA || {};
+window.GAME_DATA.e56 = `
+## e5 小5の熟語
+圧力|あつりょく
+周囲|しゅうい
+移動|いどう
+原因|げんいん
+永遠|えいえん
+営業|えいぎょう
+衛星|えいせい
+容易|ようい
+利益|りえき
+液体|えきたい
+演技|えんぎ
+応用|おうよう
+往復|おうふく
+可能|かのう
+仮定|かてい
+価格|かかく
+運河|うんが
+過去|かこ
+快晴|かいせい
+解決|かいけつ
+金額|きんがく
+週刊|しゅうかん
+新幹線|しんかんせん
+習慣|しゅうかん
+眼科|がんか
+世紀|せいき
+基本|きほん
+寄付|きふ
+規則|きそく
+技術|ぎじゅつ
+逆転|ぎゃくてん
+永久|えいきゅう
+救急|きゅうきゅう
+許可|きょか
+境界|きょうかい
+平均|へいきん
+禁止|きんし
+経験|けいけん
+事件|じけん
+危険|きけん
+検査|けんさ
+制限|せいげん
+表現|ひょうげん
+減少|げんしょう
+個人|こじん
+保護|ほご
+効果|こうか
+航海|こうかい
+構造|こうぞう
+講演|こうえん
+報告|ほうこく
+混雑|こんざつ
+災害|さいがい
+国際|こくさい
+財産|ざいさん
+酸素|さんそ
+賛成|さんせい
+歴史|れきし
+教師|きょうし
+資料|しりょう
+指示|しじ
+知識|ちしき
+質問|しつもん
+感謝|かんしゃ
+授業|じゅぎょう
+修理|しゅうり
+準備|じゅんび
+招待|しょうたい
+証明|しょうめい
+印象|いんしょう
+条件|じょうけん
+非常|ひじょう
+組織|そしき
+職業|しょくぎょう
+政治|せいじ
+製品|せいひん
+責任|せきにん
+成績|せいせき
+設計|せっけい
+祖先|そせん
+総合|そうごう
+想像|そうぞう
+増加|ぞうか
+状態|じょうたい
+団体|だんたい
+判断|はんだん
+建築|けんちく
+貯金|ちょきん
+主張|しゅちょう
+停止|ていし
+提出|ていしゅつ
+適当|てきとう
+統一|とういつ
+食堂|しょくどう
+指導|しどう
+独立|どくりつ
+燃料|ねんりょう
+評判|ひょうばん
+費用|ひよう
+夫婦|ふうふ
+武士|ぶし
+複数|ふくすう
+編集|へんしゅう
+弁当|べんとう
+予報|よほう
+防災|ぼうさい
+貿易|ぼうえき
+輸入|ゆにゅう
+内容|ないよう
+省略|しょうりゃく
+留守|るす
+領土|りょうど
+勢力|せいりょく
+仏像|ぶつぞう
+墓地|ぼち
+犯人|はんにん
+銅像|どうぞう
+迷路|めいろ
+余分|よぶん
+
+## e6 小6の熟語
+胃腸|いちょう
+遺産|いさん
+地域|ちいき
+宇宙|うちゅう
+映画|えいが
+延長|えんちょう
+沿岸|えんがん
+拡大|かくだい
+改革|かいかく
+内閣|ないかく
+簡単|かんたん
+指揮|しき
+貴重|きちょう
+疑問|ぎもん
+呼吸|こきゅう
+提供|ていきょう
+郷土|きょうど
+勤務|きんむ
+筋肉|きんにく
+尊敬|そんけい
+警察|けいさつ
+劇場|げきじょう
+感激|かんげき
+権利|けんり
+憲法|けんぽう
+資源|しげん
+厳重|げんじゅう
+自己|じこ
+誤解|ごかい
+皇居|こうきょ
+降水|こうすい
+時刻|じこく
+穀物|こくもつ
+骨折|こっせつ
+困難|こんなん
+砂糖|さとう
+座席|ざせき
+経済|けいざい
+裁判|さいばん
+対策|たいさく
+姿勢|しせい
+視力|しりょく
+雑誌|ざっし
+磁石|じしゃく
+発射|はっしゃ
+収入|しゅうにゅう
+宗教|しゅうきょう
+就職|しゅうしょく
+観衆|かんしゅう
+縦断|じゅうだん
+縮小|しゅくしょう
+単純|たんじゅん
+処理|しょり
+署名|しょめい
+除去|じょきょ
+承知|しょうち
+将来|しょうらい
+負傷|ふしょう
+蒸気|じょうき
+方針|ほうしん
+推理|すいり
+誠実|せいじつ
+宣言|せんげん
+専門|せんもん
+温泉|おんせん
+洗面|せんめん
+演奏|えんそう
+創作|そうさく
+装置|そうち
+地層|ちそう
+操作|そうさ
+冷蔵庫|れいぞうこ
+心臓|しんぞう
+存在|そんざい
+引退|いんたい
+住宅|じゅうたく
+担当|たんとう
+探検|たんけん
+誕生|たんじょう
+階段|かいだん
+温暖|おんだん
+価値|かち
+忠実|ちゅうじつ
+著者|ちょしゃ
+頂上|ちょうじょう
+満潮|まんちょう
+家賃|やちん
+発展|はってん
+討論|とうろん
+牛乳|ぎゅうにゅう
+納得|なっとく
+頭脳|ずのう
+参拝|さんぱい
+背景|はいけい
+俳句|はいく
+今晩|こんばん
+否定|ひてい
+批判|ひはん
+秘密|ひみつ
+興奮|こうふん
+閉会|へいかい
+補助|ほじょ
+宝石|ほうせき
+訪問|ほうもん
+鉄棒|てつぼう
+開幕|かいまく
+模型|もけい
+通訳|つうやく
+郵便|ゆうびん
+優勝|ゆうしょう
+預金|よきん
+幼児|ようじ
+翌日|よくじつ
+混乱|こんらん
+展覧会|てんらんかい
+規律|きりつ
+臨時|りんじ
+朗読|ろうどく
+結論|けつろん
+
+## kun 訓読み
+囲む|かこむ
+移る|うつる
+営む|いとなむ
+易しい|やさしい
+応える|こたえる
+快い|こころよい
+解く|とく
+確かめる|たしかめる
+慣れる|なれる
+寄る|よる
+喜ぶ|よろこぶ
+久しい|ひさしい
+救う|すくう
+許す|ゆるす
+境|さかい
+険しい|けわしい
+限る|かぎる
+現れる|あらわれる
+減る|へる
+厚い|あつい
+耕す|たがやす
+構える|かまえる
+告げる|つげる
+混ぜる|まぜる
+再び|ふたたび
+志す|こころざす
+枝|えだ
+飼う|かう
+示す|しめす
+似る|にる
+謝る|あやまる
+授ける|さずける
+述べる|のべる
+招く|まねく
+責める|せめる
+設ける|もうける
+絶える|たえる
+増える|ふえる
+測る|はかる
+率いる|ひきいる
+貸す|かす
+断る|ことわる
+築く|きずく
+張る|はる
+導く|みちびく
+燃える|もえる
+破る|やぶる
+比べる|くらべる
+肥える|こえる
+費やす|ついやす
+備える|そなえる
+貧しい|まずしい
+布|ぬの
+編む|あむ
+保つ|たもつ
+豊か|ゆたか
+防ぐ|ふせぐ
+暴れる|あばれる
+夢|ゆめ
+迷う|まよう
+余る|あまる
+異なる|ことなる
+映る|うつる
+延びる|のびる
+沿う|そう
+割る|わる
+干す|ほす
+巻く|まく
+危うい|あやうい
+机|つくえ
+吸う|すう
+胸|むね
+敬う|うやまう
+激しい|はげしい
+穴|あな
+絹|きぬ
+厳しい|きびしい
+誤る|あやまる
+降りる|おりる
+刻む|きざむ
+骨|ほね
+困る|こまる
+砂|すな
+裁く|さばく
+至る|いたる
+姿|すがた
+捨てる|すてる
+若い|わかい
+従う|したがう
+縦|たて
+縮む|ちぢむ
+除く|のぞく
+承る|うけたまわる
+傷|きず
+蒸す|むす
+針|はり
+垂れる|たれる
+盛る|もる
+舌|した
+泉|いずみ
+洗う|あらう
+染める|そめる
+奏でる|かなでる
+窓|まど
+操る|あやつる
+蔵|くら
+尊い|とうとい/たっとい
+退く|しりぞく
+担う|になう
+探す|さがす
+暖かい|あたたかい
+値|ね/あたい
+頂|いただき
+潮|しお
+痛い|いたい
+届ける|とどける
+難しい|むずかしい
+認める|みとめる
+納める|おさめる
+拝む|おがむ
+秘める|ひめる
+腹|はら
+奮う|ふるう
+並ぶ|ならぶ
+閉じる|とじる
+補う|おぎなう
+暮らす|くらす
+宝|たから
+訪ねる|たずねる
+忘れる|わすれる
+預ける|あずける
+幼い|おさない
+欲しい|ほしい
+乱れる|みだれる
+卵|たまご
+裏|うら
+`;
+</script>
+<script>
+// 問題データ：1行 = 言葉|よみ（読みが2つ以上あるときは / で区切る）
+// 「## エリアID エリア名」の見出しのあとがそのエリアの言葉
+window.GAME_DATA = window.GAME_DATA || {};
+window.GAME_DATA.j = `
+## jon 中学の熟語
+挨拶|あいさつ
+握手|あくしゅ
+依頼|いらい
+違反|いはん
+維持|いじ
+一般|いっぱん
+影響|えいきょう
+援助|えんじょ
+汚染|おせん
+概念|がいねん
+獲得|かくとく
+勧誘|かんゆう
+緩和|かんわ
+監督|かんとく
+鑑賞|かんしょう
+歓迎|かんげい
+頑固|がんこ
+企画|きかく
+軌道|きどう
+犠牲|ぎせい
+喫茶|きっさ
+脚本|きゃくほん
+窮屈|きゅうくつ
+拒否|きょひ
+距離|きょり
+恐怖|きょうふ
+緊張|きんちょう
+偶然|ぐうぜん
+掲示|けいじ
+傾向|けいこう
+携帯|けいたい
+継続|けいぞく
+契約|けいやく
+傑作|けっさく
+謙虚|けんきょ
+懸命|けんめい
+幻想|げんそう
+玄関|げんかん
+雇用|こよう
+孤独|こどく
+娯楽|ごらく
+洪水|こうずい
+貢献|こうけん
+攻撃|こうげき
+豪華|ごうか
+克服|こくふく
+詐欺|さぎ
+催促|さいそく
+削除|さくじょ
+撮影|さつえい
+施設|しせつ
+刺激|しげき
+脂肪|しぼう
+湿度|しつど
+趣味|しゅみ
+寿命|じゅみょう
+需要|じゅよう
+柔軟|じゅうなん
+瞬間|しゅんかん
+循環|じゅんかん
+冗談|じょうだん
+衝突|しょうとつ
+詳細|しょうさい
+焦点|しょうてん
+侵入|しんにゅう
+振動|しんどう
+慎重|しんちょう
+迅速|じんそく
+睡眠|すいみん
+随筆|ずいひつ
+是非|ぜひ
+請求|せいきゅう
+分析|ぶんせき
+摂取|せっしゅ
+繊維|せんい
+鮮明|せんめい
+推薦|すいせん
+措置|そち
+阻止|そし
+捜索|そうさく
+騒音|そうおん
+促進|そくしん
+滞在|たいざい
+逮捕|たいほ
+脱出|だっしゅつ
+端末|たんまつ
+弾力|だんりょく
+遅刻|ちこく
+蓄積|ちくせき
+秩序|ちつじょ
+抽象|ちゅうしょう
+彫刻|ちょうこく
+沈黙|ちんもく
+抵抗|ていこう
+堤防|ていぼう
+徹底|てってい
+添付|てんぷ
+途中|とちゅう
+到着|とうちゃく
+透明|とうめい
+突然|とつぜん
+鈍感|どんかん
+忍耐|にんたい
+丁寧|ていねい
+濃厚|のうこう
+把握|はあく
+廃止|はいし
+拍手|はくしゅ
+迫力|はくりょく
+漠然|ばくぜん
+爆発|ばくはつ
+抜群|ばつぐん
+繁栄|はんえい
+範囲|はんい
+販売|はんばい
+被害|ひがい
+疲労|ひろう
+避難|ひなん
+微妙|びみょう
+描写|びょうしゃ
+頻繁|ひんぱん
+敏感|びんかん
+皮膚|ひふ
+舞台|ぶたい
+封筒|ふうとう
+噴火|ふんか
+雰囲気|ふんいき
+偏見|へんけん
+募集|ぼしゅう
+奉仕|ほうし
+崩壊|ほうかい
+妨害|ぼうがい
+冒険|ぼうけん
+膨張|ぼうちょう
+没頭|ぼっとう
+翻訳|ほんやく
+摩擦|まさつ
+漫画|まんが
+魅力|みりょく
+矛盾|むじゅん
+滅亡|めつぼう
+免許|めんきょ
+猛烈|もうれつ
+愉快|ゆかい
+唯一|ゆいいつ
+猶予|ゆうよ
+雄大|ゆうだい
+誘導|ゆうどう
+融合|ゆうごう
+名誉|めいよ
+抑制|よくせい
+擁護|ようご
+雷鳴|らいめい
+酪農|らくのう
+履歴|りれき
+離陸|りりく
+粒子|りゅうし
+遠慮|えんりょ
+了解|りょうかい
+療養|りょうよう
+倫理|りんり
+隣人|りんじん
+激励|げきれい
+年齢|ねんれい
+浪費|ろうひ
+廊下|ろうか
+惑星|わくせい
+腕力|わんりょく
+
+## jkun 中学の訓読み
+握る|にぎる
+扱う|あつかう
+偉い|えらい
+違う|ちがう
+隠す|かくす
+鋭い|するどい
+越える|こえる
+煙|けむり
+汚い|きたない
+押す|おす
+奥|おく
+穏やか|おだやか
+華やか|はなやか
+稼ぐ|かせぐ
+怪しい|あやしい
+悔しい|くやしい
+皆|みな
+壊す|こわす
+掛ける|かける
+滑る|すべる
+乾く|かわく
+勧める|すすめる
+緩い|ゆるい
+汗|あせ
+換える|かえる
+甘い|あまい
+含む|ふくむ
+祈る|いのる
+鬼|おに
+輝く|かがやく
+詰める|つめる
+丘|おか
+叫ぶ|さけぶ
+狭い|せまい
+恐れる|おそれる
+響く|ひびく
+驚く|おどろく
+仰ぐ|あおぐ
+駆ける|かける
+掘る|ほる
+傾く|かたむく
+掲げる|かかげる
+継ぐ|つぐ
+迎える|むかえる
+肩|かた
+兼ねる|かねる
+賢い|かしこい
+幻|まぼろし
+枯れる|かれる
+雇う|やとう
+誇る|ほこる
+互い|たがい
+悟る|さとる
+攻める|せめる
+更に|さらに
+荒い|あらい
+込む|こむ
+魂|たましい
+載せる|のせる
+咲く|さく
+削る|けずる
+撮る|とる
+皿|さら
+傘|かさ
+刺す|さす
+紫|むらさき
+湿る|しめる
+煮る|にる
+寂しい|さびしい
+趣|おもむき
+臭い|くさい
+襲う|おそう
+渋い|しぶい
+沼|ぬま
+詳しい|くわしい
+償う|つぐなう
+譲る|ゆずる
+飾る|かざる
+触れる|ふれる
+震える|ふるえる
+尽きる|つきる
+尋ねる|たずねる
+吹く|ふく
+衰える|おとろえる
+酔う|よう
+澄む|すむ
+惜しい|おしい
+跡|あと
+潜る|もぐる
+鮮やか|あざやか
+訴える|うったえる
+騒ぐ|さわぐ
+贈る|おくる
+耐える|たえる
+怠ける|なまける
+滞る|とどこおる
+濁る|にごる
+奪う|うばう
+淡い|あわい
+鍛える|きたえる
+弾む|はずむ
+恥|はじ
+蓄える|たくわえる
+眺める|ながめる
+跳ねる|はねる
+珍しい|めずらしい
+沈む|しずむ
+泥|どろ
+添える|そえる
+塗る|ぬる
+逃げる|にげる
+倒れる|たおれる
+凍る|こおる
+盗む|ぬすむ
+踏む|ふむ
+闘う|たたかう
+鈍い|にぶい
+曇る|くもる
+悩む|なやむ
+濃い|こい
+薄い|うすい
+縛る|しばる
+髪|かみ
+抜く|ぬく
+伴う|ともなう
+疲れる|つかれる
+避ける|さける
+描く|えがく/かく
+浮く|うく
+腐る|くさる
+舞う|まう
+覆う|おおう
+払う|はらう
+沸く|わく
+壁|かべ
+癖|くせ
+偏る|かたよる
+募る|つのる
+抱く|だく
+泡|あわ
+崩れる|くずれる
+飽きる|あきる
+縫う|ぬう
+乏しい|とぼしい
+忙しい|いそがしい
+妨げる|さまたげる
+膨らむ|ふくらむ
+磨く|みがく
+埋める|うめる
+眠る|ねむる
+霧|きり
+娘|むすめ
+茂る|しげる
+黙る|だまる
+躍る|おどる
+誘う|さそう
+与える|あたえる
+揺れる|ゆれる
+溶ける|とける
+踊る|おどる
+抑える|おさえる
+翼|つばさ
+雷|かみなり
+頼る|たよる
+絡む|からむ
+離れる|はなれる
+粒|つぶ
+涼しい|すずしい
+隣|となり
+涙|なみだ
+励む|はげむ
+戻る|もどる
+劣る|おとる
+恋|こい
+腕|うで
+
+## toku 特別な読み
+明日|あした/あす
+小豆|あずき
+海女|あま
+硫黄|いおう
+意気地|いくじ
+田舎|いなか
+息吹|いぶき
+海原|うなばら
+乳母|うば
+笑顔|えがお
+叔母|おば
+伯父|おじ
+乙女|おとめ
+母屋|おもや
+神楽|かぐら
+風邪|かぜ
+仮名|かな
+為替|かわせ
+河原|かわら
+玄人|くろうと
+果物|くだもの
+景色|けしき
+今朝|けさ
+心地|ここち
+雑魚|ざこ
+早苗|さなえ
+五月雨|さみだれ
+時雨|しぐれ
+竹刀|しない
+老舗|しにせ
+芝生|しばふ
+清水|しみず
+三味線|しゃみせん
+砂利|じゃり
+数珠|じゅず
+上手|じょうず
+白髪|しらが
+素人|しろうと
+師走|しわす/しはす
+相撲|すもう
+草履|ぞうり
+山車|だし
+太刀|たち
+足袋|たび
+梅雨|つゆ
+凸凹|でこぼこ
+時計|とけい
+仲人|なこうど
+名残|なごり
+雪崩|なだれ
+野良|のら
+祝詞|のりと
+博士|はかせ
+二十歳|はたち
+波止場|はとば
+日和|ひより
+吹雪|ふぶき
+下手|へた
+部屋|へや
+迷子|まいご
+真面目|まじめ
+土産|みやげ
+息子|むすこ
+眼鏡|めがね
+猛者|もさ
+紅葉|もみじ/こうよう
+木綿|もめん
+最寄り|もより
+八百屋|やおや
+大和|やまと
+弥生|やよい
+浴衣|ゆかた
+行方|ゆくえ
+寄席|よせ
+若人|わこうど
+`;
+</script>
+<script>
+const { esc, weighted, isImeKey } = MQ.util;
+const { $, show, visible, bind } = MQ.ui;
+
+// エリアの見た目（データの見出しのエリアIDごと）。まぜこぜ（all）はすべての言葉
+const LOOKS = {
+  e5: { enemies: ['👺', '🦊', '🐍'], boss: '🐲', bg: 'linear-gradient(#ecfccb, #86efac)' },
+  e6: { enemies: ['👻', '🦇', '🕷️'], boss: '🧛', bg: 'linear-gradient(#ede9fe, #c4b5fd)' },
+  kun: { enemies: ['🐸', '🦀', '🐙'], boss: '🐉', bg: 'linear-gradient(#e0f2fe, #7dd3fc)' },
+  jon: { enemies: ['👹', '💀', '🤖'], boss: '👿', bg: 'linear-gradient(#fee2e2, #fca5a5)' },
+  jkun: { enemies: ['🐺', '🦂', '🦅'], boss: '🦖', bg: 'linear-gradient(#f5f5f4, #d6d3d1)' },
+  toku: { enemies: ['🧟', '🧙', '🦉'], boss: '🐉', bg: 'linear-gradient(#fdf4ff, #f0abfc)' },
+  all: { enemies: ['👺', '👻', '👹', '🐺'], boss: '🐉', bg: 'linear-gradient(#fef9c3, #fdba74)' },
+};
+// 学年段階：データ（GAME_DATA.<id>）を「## エリアID エリア名」と「言葉|よみ/よみ」の行に分ける
+const STAGES = [
+  { id: 'e56', name: '小5・6', desc: '小5・6で習う漢字の熟語と訓読み' },
+  { id: 'j', name: '中学', desc: '中学で習う漢字と特別な読み' },
+].map(s => ({ ...s, areas: parseData((window.GAME_DATA || {})[s.id]) })).filter(s => s.areas.length);
+function parseData(text) {
+  const areas = [];
+  (text || '').split('\n').forEach(l => {
+    l = l.trim();
+    if (!l) return;
+    if (l.startsWith('## ')) { const [, id, ...name] = l.split(/\s+/); areas.push({ id, name: name.join(' '), words: [] }); return; }
+    const [word, rd] = l.split('|');
+    const readings = (rd || '').split('/').map(x => x.trim()).filter(MQ.romaji.valid);
+    if (areas.length && word && readings.length) areas[areas.length - 1].words.push({ word, readings });
+  });
+  if (areas.length) areas.push({ id: 'all', name: 'まぜこぜ大決戦', words: areas.flatMap(a => a.words) });
+  return areas.filter(a => a.words.length).map(a => ({ ...a, ...(LOOKS[a.id] || LOOKS.all) }));
+}
+
+const SPEEDS = [
+  { id: 'slow', name: '🐢 ゆっくり', f: 1.6 },
+  { id: 'normal', name: '🚶 ふつう', f: 1 },
+  { id: 'fast', name: '🐇 はやい', f: 0.7 },
+];
+const HINTS = [
+  { id: 'grow', name: '🌱 だんだん', note: 'なれていない言葉は、読みの最初の1文字を見せます。続けて2回正解すると見せなくなります。' },
+  { id: 'none', name: '🔥 なし', note: 'ヒントなしで、全部思い出して打ちます。' },
+];
+const WAVES = [4, 4, 5, 5, 6];
+const BOSS_HP = 3, HP = 3, MASTER = 2, MASTER_MAX = 3, REVEAL_AFTER = 3, TICK = 50;
+const thinkMs = kana => (2.5 + 0.8 * kana.length) * 1000;
+
+// ---- 保存 ----
+const GAME_ID = 'japanese_kanji_typing';
+const DATA = MQ.gameKit.data(MQ.gameStore(GAME_ID, 1, () => ({ players: {}, rankings: {} })),
+  { maps: ['weak', 'mastery', 'best', 'cleared'], stats: { plays: 0, bestScore: 0, maxCombo: 0, defeated: 0 } });
+const { save, profileOf, rankList } = DATA;
+const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+const sub = (o, st) => (o[st] = obj(o[st]));
+
+let curNick = null, selStage = STAGES[0] ? STAGES[0].id : null, selArea = null, selSpeed = 'normal', selHint = 'grow', rankTab = null;
+let g = null, lastEntry = null;
+const stageOf = id => STAGES.find(s => s.id === id);
+const areaOf = (st, id) => (stageOf(st) || { areas: [] }).areas.find(a => a.id === id);
+const areaKey = (st, a) => `${st}:${a}`;
+const curProfile = () => profileOf(curNick || '\u0000');
+
+// ---- タイトル ----
+const PREFS = MQ.gameKit.prefs([
+  { key: 'stage', get: () => selStage, set: x => { selStage = x; }, ok: x => !!stageOf(x) },
+  { key: 'area', get: () => selArea, set: x => { selArea = x; }, ok: x => !!areaOf(selStage, x) },
+  { key: 'speed', get: () => selSpeed, set: x => { selSpeed = x; }, ok: x => SPEEDS.some(s => s.id === x) },
+  { key: 'hint', get: () => selHint, set: x => { selHint = x; }, ok: x => HINTS.some(h => h.id === x) },
+]);
+function selectPlayer(name) {
+  curNick = name;
+  MQ.series.select(name);
+  PREFS.apply(profileOf(name).prefs);
+}
+function savePrefs() {
+  if (!curNick) return;
+  profileOf(curNick, true).prefs = PREFS.collect();
+  save();
+}
+const picker = MQ.playerPicker({
+  current: () => curNick,
+  onChange(name, isNew) {
+    if (isNew) profileOf(name, true);
+    selectPlayer(name);
+    if (isNew) savePrefs();
+    refreshTitle();
+  },
+});
+
+function renderSelect() {
+  const p = curProfile(), st = stageOf(selStage);
+  if (!areaOf(selStage, selArea)) selArea = st.areas[0].id;
+  $('#stages').innerHTML = STAGES.map(s =>
+    `<button class="level${s.id === selStage ? ' sel' : ''}" data-id="${s.id}"><b>${s.name}</b><span>${s.desc}</span></button>`).join('');
+  bind('#stages .level', b => { selStage = b.dataset.id; selArea = stageOf(selStage).areas[0].id; savePrefs(); refreshTitle(); });
+  $('#areas').innerHTML = st.areas.map(a => {
+    const k = areaKey(selStage, a.id), best = p.best[k];
+    return `<button class="area${a.id === selArea ? ' sel' : ''}" data-id="${a.id}" style="--bg-area:${a.bg}">` +
+      `<span class="e">${a.enemies[0]}${a.boss}</span><b>${p.cleared[k] ? '👑 ' : ''}${esc(a.name)}</b>` +
+      `<span>${a.words.length} 語${best ? `・ベスト ${best}` : ''}</span></button>`;
+  }).join('');
+  bind('#areas .area', b => { selArea = b.dataset.id; savePrefs(); refreshTitle(); });
+  MQ.gameKit.choices('#speeds', SPEEDS, selSpeed, 'speed', v => { selSpeed = v; savePrefs(); refreshTitle(); });
+  MQ.gameKit.choices('#hints', HINTS, selHint, 'hint', v => { selHint = v; savePrefs(); refreshTitle(); });
+  $('#hintNote').textContent = HINTS.find(h => h.id === selHint).note;
+  $('#startBtn').disabled = !curNick;
+  $('#startNote').textContent = curNick ? `${curNick} で遊びます（Enterでもスタート）` : 'まずプレイヤーをとうろくしてね';
+}
+function refreshTitle() { picker.render(); renderSelect(); }
+
+function renderRanking() {
+  const st = stageOf(selStage);
+  if (!rankTab || !areaOf(st.id, rankTab)) rankTab = selArea;
+  MQ.gameKit.tabs('#rankTabs', st.areas.map(a => ({ id: a.id, name: esc(a.name) })), rankTab, v => { rankTab = v; renderRanking(); });
+  MQ.gameKit.rankTable('#rankTable', rankList(areaKey(st.id, rankTab)), lastEntry, [
+    ['スコア', r => r.score, true], ['とうたつ', r => (r.clear ? '👑 クリア' : `ウェーブ${r.wave}`)], ['ノーミス', r => `${r.acc}%`, true]]);
+}
+
+const { render: renderSettings } = MQ.gameKit.settings({
+  data: DATA, gameId: GAME_ID, name: 'かんじよみタイピング', what: 'ベスト・クリア・苦手・ランキング',
+  note: p => `ベストスコア ${p.stats.bestScore}・クリア ${Object.keys(p.cleared).length}エリア`,
+  onCleared: n => { if (n === null || n === curNick) lastEntry = null; },
+});
+
+const SCREENS = { rank: () => { rankTab = selArea; renderRanking(); }, howto: () => {}, settings: renderSettings, records: renderRecords };
+
+// きろく（共通部品 MQ.recordView）：ヒントなしで読めるようになった言葉の数と、苦手な言葉
+const wordsOf = s => { const m = new Map(); s.areas.filter(a => a.id !== 'all').forEach(a => a.words.forEach(w => m.set(w.word, w))); return [...m.values()]; };
+function renderRecords() {
+  const p = curProfile();
+  MQ.recordView.render($('#recView'), {
+    name: curNick, game: GAME_ID, stages: STAGES.map(s => ({ id: s.id, name: s.name })), stage: selStage,
+    learnTitle: 'ヒントなしで読めるようになった言葉', learn: STAGES.map(s => { const ws = wordsOf(s), m = sub(p.mastery, s.id); return { label: s.name, got: ws.filter(w => (m[w.word] || 0) >= MASTER).length, total: ws.length }; }),
+    weakTitle: '苦手な言葉',
+    weak: st => { const w = sub(p.weak, st), ws = new Map(wordsOf(stageOf(st)).map(x => [x.word, x])); return Object.keys(w).filter(k => w[k] > 0 && ws.has(k)).sort((a, b) => w[b] - w[a]).map(k => ({ q: k, a: ws.get(k).readings.join('／'), n: w[k] })); },
+  });
+}
+function openScreen(id) { SCREENS[id](); show(id); }
+
+// ---- 出題：苦手な言葉ほど出やすく、1回のプレイでは同じ言葉を出さない ----
+function pickWord(boss) {
+  const w = sub(g.p.weak, g.stage);
+  let pool = g.area.words.filter(x => !g.seen.has(x.word));
+  if (!pool.length) { g.seen.clear(); pool = g.area.words; }
+  if (boss) {
+    // ボスは長い読みの言葉から
+    const sorted = [...pool].sort((a, b) => b.readings[0].length - a.readings[0].length);
+    pool = sorted.slice(0, Math.max(3, Math.ceil(sorted.length / 3)));
+  }
+  const it = weighted(pool, x => MQ.review.weight(w, x.word));
+  g.seen.add(it.word);
+  return it;
+}
+
+// ---- プレイ ----
+const fx = MQ.fx.attach($('#field')), FX = MQ.battle.effects(fx);
+const SHOT_COLORS = ['#e2e8f0', '#67e8f9', '#f472b6', '#facc15'];
+const comboTier = c => Math.min(Math.floor(c / 10), 3);
+const isBoss = () => g.wave >= WAVES.length;
+
+function startGame() {
+  if (!curNick) { show('title'); refreshTitle(); $('#nick').focus(); return; }
+  MQ.sound.unlock();
+  const area = areaOf(selStage, selArea);
+  g = {
+    stage: selStage, area, speed: SPEEDS.find(s => s.id === selSpeed), hint: selHint, p: profileOf(curNick, true), nick: curNick,
+    wave: 0, left: 0, hp: HP, score: 0, combo: 0, maxCombo: 0, defeated: 0, faced: 0, clean: 0, solved: 0, unaided: 0, conquered: 0,
+    missed: [], seen: new Set(), cur: null, phase: 'count', paused: false, timer: null, tl: MQ.battle.timeline(), bossHp: 0, sid: 0,
+  };
+  MQ.series.touch(curNick);
+  save();
+  fx.clear();
+  const f = $('#field');
+  f.style.setProperty('--area-bg', area.bg);
+  f.classList.remove('fx-danger');
+  $('#areaName').textContent = area.name;
+  $('#enemy').className = 'hidden'; $('#enemyFace').textContent = ''; $('#queue').innerHTML = '';
+  $('#word').textContent = ''; $('#reading').innerHTML = ''; setMsg('', '');
+  $('#pause').classList.add('hidden');
+  updateHud();
+  show('game');
+  g.timer = setInterval(tick, TICK);
+  countdown(3);
+}
+
+// ゲーム中の待ち時間（中断中は止まる）
+const wait = (ms, fn) => g.tl.wait(ms, fn);
+const countdown = n => MQ.battle.countdown($('#count'), n, wait, startWave);
+const banner = (text, cls) => MQ.battle.banner($('#banner'), text, cls);
+function startWave() {
+  g.phase = 'banner';
+  if (isBoss()) {
+    g.bossHp = BOSS_HP;
+    banner(`BOSS ${g.area.boss}`, 'boss');
+    FX.bossIn();
+  } else {
+    g.left = WAVES[g.wave];
+    banner(`WAVE ${g.wave + 1}`);
+  }
+  MQ.sound.area();
+  renderQueue();
+  updateHud();
+  wait(1300, spawn);
+}
+function renderQueue() {
+  const n = isBoss() ? 0 : Math.max(0, Math.min(g.left - (g.phase === 'fight' ? 1 : 0), 3));
+  $('#queue').innerHTML = Array.from({ length: n }, (_, i) => `<span>${g.area.enemies[(g.wave + i) % g.area.enemies.length]}</span>`).join('');
+  $('#waveTrack').innerHTML = WAVES.map((_, i) => `<i class="${i < g.wave ? 'done' : i === g.wave ? 'now' : ''}">W${i + 1}</i>`).join('') +
+    `<i class="${isBoss() ? 'now' : ''}">${g.area.boss}</i>`;
+}
+
+function spawn() {
+  const boss = isBoss(), item = pickWord(boss);
+  const mastery = sub(g.p.mastery, g.stage)[item.word] || 0;
+  g.cur = {
+    item, m: MQ.romaji.multi(item.readings), elapsed: 0, missed: false, misses: 0, missPos: -1, reveal: false,
+    dur: thinkMs(item.readings[0]) * g.speed.f * (boss ? 1.3 : 1),
+    hinted: g.hint === 'grow' && mastery < MASTER,
+  };
+  g.sid++;
+  g.faced++;
+  const en = $('#enemy');
+  en.className = (boss ? 'boss ' : '') + 'enter';
+  en.style.setProperty('--p', 0);
+  $('#enemyFace').textContent = boss ? g.area.boss : g.area.enemies[g.faced % g.area.enemies.length];
+  $('#bossBar').innerHTML = boss ? Array.from({ length: BOSS_HP }, (_, i) => `<i class="${i < g.bossHp ? '' : 'lost'}"></i>`).join('') : '';
+  const w = $('#word');
+  w.textContent = item.word;
+  w.className = item.word.length > 5 ? 'long' : '';
+  setMsg('', '');
+  g.phase = 'fight';
+  renderReading();
+  renderQueue();
+}
+
+// 読みの表示：打てたかな（緑）・打ちかけのローマ字・残りは空欄（ヒントは最初の1文字か、3回まちがえた文字）
+function renderReading(state = '') {
+  const c = g.cur, lead = c.m.lead, rest = [...lead.rest];
+  const hintAt = c.reveal ? 0 : c.hinted && !lead.typed ? 0 : -1;
+  const restHtml = rest.map((ch, i) => (i === hintAt && !lead.buf ? `<span class="hint">${esc(ch)}</span>` : '<span class="blank">＿</span>')).join('');
+  const r = $('#reading');
+  r.className = state;
+  r.innerHTML = `<span class="ok">${esc(lead.typed)}</span>${lead.buf ? `<span class="buf">${esc(lead.buf)}</span>` : ''}${restHtml}`;
+}
+
+function tick() {
+  if (!g || g.paused) return;
+  if (g.tl.step(TICK)) return;
+  if (g.phase !== 'fight') return;
+  g.cur.elapsed += TICK;
+  const p = Math.min(g.cur.elapsed / g.cur.dur, 1), en = $('#enemy');
+  en.classList.remove('enter');
+  en.style.setProperty('--p', p);
+  $('#field').classList.toggle('fx-danger', p >= 0.8);
+  if (g.cur.elapsed >= g.cur.dur) reach();
+}
+
+function updateHud() {
+  $('#hp').innerHTML = Array.from({ length: HP }, (_, i) => `<i class="seg${i < g.hp ? '' : ' lost'}"></i>`).join('');
+  $('#combo').textContent = g.combo;
+  $('#score').textContent = g.score;
+}
+function setMsg(text, cls) { const m = $('#msg'); m.textContent = text; m.className = cls; }
+
+// その言葉を苦手として記録する（1語につき1回）。なれ度は下げる
+function markMissed(how) {
+  if (MQ.battle.miss(g, g.cur, { weak: sub(g.p.weak, g.stage), mastery: sub(g.p.mastery, g.stage), id: g.cur.item.word, master: MASTER, how })) save();
+}
+
+function onKey(k) {
+  const c = g.cur, before = c.m.lead.typed.length;
+  const r = c.m.input(k);
+  if (r === 'miss') {
+    MQ.sound.miss();
+    g.combo = 0;
+    const pos = c.m.lead.typed.length;
+    c.misses = c.missPos === pos ? c.misses + 1 : 1;
+    c.missPos = pos;
+    if (c.misses >= REVEAL_AFTER) { c.reveal = true; markMissed('ヒント'); }
+    const n = fx.center($('#ninja'));
+    fx.burst(n.x + 20, n.y, { color: '#ef4444', n: 6, speed: 0.2, size: 2, life: 300 });
+    renderReading('shake');
+    updateHud();
+    return;
+  }
+  c.reveal = false; c.misses = 0;
+  if (c.m.lead.typed.length > before || r === 'done') throwStar(r === 'done');
+  if (r === 'done') { defeat(); return; }
+  renderReading();
+}
+
+// 手裏剣：かな1文字ごとに小さく、打ち終わりは大きく
+function throwStar(big) {
+  const n = $('#ninja'), sid = g.sid, tier = comboTier(g.combo);
+  MQ.battle.replay(n, 'throw');
+  const a = fx.center(n), b = fx.center($('#enemy'));
+  fx.shot(a.x + 24, a.y - 8, b.x, b.y, { color: SHOT_COLORS[tier], size: big ? 7 + tier * 2 : 4, ms: big ? 180 : 120,
+    onHit: () => {
+      if (!g || g.sid !== sid) return;
+      fx.burst(b.x, b.y, { color: SHOT_COLORS[tier], n: big ? 0 : 4, speed: 0.2, size: 2, life: 250 });
+      if (!big) MQ.battle.replay($('#enemy'), 'hurt');
+    } });
+}
+
+function defeat() {
+  const c = g.cur, rd = c.item.readings[0];
+  g.phase = 'banner';
+  $('#field').classList.remove('fx-danger');
+  renderReading();
+  const clean = !c.missed;
+  MQ.battle.solve(g, { clean, hinted: c.hinted, weak: sub(g.p.weak, g.stage), mastery: sub(g.p.mastery, g.stage), id: c.item.word, max: MASTER_MAX });
+  const base = 20 * rd.length, rest = 1 - c.elapsed / c.dur;
+  const pts = Math.round((base + base * rest) * (1 + Math.min(g.combo, 20) * 0.05) * (c.hinted ? 0.8 : 1));
+  g.score += pts;
+  const tier = comboTier(g.combo);
+  MQ.sound.clear(clean);
+  if (clean && g.combo % 10 === 0) { MQ.sound.comboUp(Math.min(g.combo / 10, 3)); heal(); }
+  MQ.battle.replay($('#combo'), 'bump');
+  setMsg(clean ? (rest > 0.6 ? 'すばやい！' : 'せいかい！') : 'たおした！', 'ok');
+  updateHud();
+  const boss = isBoss();
+  if (boss) g.bossHp--;
+  const killed = !boss || g.bossHp <= 0, sid = g.sid;
+  setTimeout(() => {
+    if (!g || g.sid !== sid) return;
+    const b = fx.center($('#enemy'));
+    FX.enemyDown(b, `+${pts}`, tier, SHOT_COLORS[tier], { dy: -46 });
+    if (boss) $('#bossBar').innerHTML = Array.from({ length: BOSS_HP }, (_, i) => `<i class="${i < g.bossHp ? '' : 'lost'}"></i>`).join('');
+    if (killed) $('#enemy').classList.add('gone');
+    if (boss && killed) FX.bossDown(b, [[-30, -20], [25, 10], [0, -50]]);
+    else if (tier >= 2) fx.shake();
+  }, 180);
+  if (boss) {
+    if (killed) { g.defeated++; wait(250, () => banner('BOSS DEFEATED!', 'boss')); wait(1500, () => finish(true)); return; }
+    wait(700, spawn);
+    return;
+  }
+  g.defeated++;
+  wait(500, nextEnemy);
+}
+
+// コンボ10ごとに体力を1回復
+function heal() {
+  if (g.hp >= HP) return;
+  g.hp++;
+  updateHud();
+  const seg = $(`#hp .seg:nth-child(${g.hp})`);
+  if (seg) seg.classList.add('fix');
+  FX.heal($('#ninja'), '体力 回復！', 20, -50);
+}
+
+const nextEnemy = () => MQ.battle.next(g, spawn, startWave);
+
+// 読みを見せて次へ。hit なら敵の攻撃を受ける（時間切れ）
+function reveal(hit) {
+  const c = g.cur;
+  g.phase = 'reveal';
+  g.combo = 0;
+  markMissed(hit ? '時間切れ' : 'あきらめた');
+  $('#field').classList.remove('fx-danger');
+  $('#reading').className = 'reveal';
+  $('#reading').textContent = c.item.readings.join('／');
+  if (hit) {
+    g.hp--;
+    MQ.sound.miss();
+    $('#enemy').classList.add('attack');
+    const sid = g.sid;
+    setTimeout(() => {
+      if (!g || g.sid !== sid) return;
+      FX.hurt($('#ninja'), '体力 −1', 30, -50);
+      $('#enemy').classList.add('gone');
+    }, 250);
+    setMsg('攻撃を受けた！', 'ng');
+  } else {
+    MQ.sound.pass();
+    $('#enemy').classList.add('gone');
+    setMsg('読みをおぼえよう', 'ng');
+  }
+  updateHud();
+  if (g.hp <= 0) { wait(2500, () => finish(false)); return; }
+  wait(hit ? 2500 : 1800, () => {
+    $('#enemy').classList.remove('attack');
+    if (isBoss()) { spawn(); return; }
+    nextEnemy();
+  });
+}
+const reach = () => reveal(true);
+
+// ---- 中断 ----
+function pauseGame() {
+  if (!g || g.paused || g.phase === 'over') return;
+  g.paused = true;
+  $('#pause').classList.remove('hidden');
+  $('#word').style.visibility = 'hidden';
+}
+function resumeGame() {
+  if (!g || !g.paused) return;
+  g.paused = false;
+  $('#pause').classList.add('hidden');
+  $('#word').style.visibility = '';
+}
+function quitGame() {
+  stopGame();
+  $('#pause').classList.add('hidden');
+  $('#word').style.visibility = '';
+  toTitle();
+}
+function stopGame() { if (g) { clearInterval(g.timer); g.tl.clear(); g.phase = 'over'; $('#field').classList.remove('fx-danger'); } }
+
+// ---- 結果 ----
+function finish(clear) {
+  stopGame();
+  lastEntry = MQ.battle.result(g, { game: GAME_ID, data: DATA, key: areaKey(g.stage, g.area.id), clear, waves: WAVES.length, inBoss: isBoss(),
+    firstClear: g.area.name, unit: 'エリア', note: `${g.area.name}（${g.speed.name}）`, title: `${stageOf(g.stage).name} ${g.area.name}（${g.speed.name}）`,
+    missed: m => `<li><span class="q">${esc(m.item.word)}</span><span class="a">${esc(m.item.readings.join('／'))}</span><span class="y">${esc(m.how)}</span></li>`,
+    none: 'まちがえた言葉はありません。すばらしい！' });
+}
+
+// ---- 操作 ----
+const toTitle = () => { show('title'); refreshTitle(); };
+let imeTimer = null;
+document.addEventListener('keydown', e => {
+  if (visible('game')) {
+    if (e.key === 'Escape') { e.preventDefault(); g && g.paused ? resumeGame() : pauseGame(); return; }
+    if (!g || g.paused) { if (g && e.key === 'Enter') { e.preventDefault(); resumeGame(); } return; }
+    if (g.phase !== 'fight') return;
+    if (isImeKey(e)) {
+      $('#ime').classList.remove('hidden');
+      clearTimeout(imeTimer);
+      imeTimer = setTimeout(() => $('#ime').classList.add('hidden'), 2500);
+      return;
+    }
+    if (e.key === 'Enter') { e.preventDefault(); reveal(false); return; }
+    if (e.key.length !== 1 || e.ctrlKey || e.metaKey || e.altKey || !/[a-z'\-]/i.test(e.key)) return;
+    e.preventDefault();
+    $('#ime').classList.add('hidden');
+    onKey(e.key);
+    return;
+  }
+  if (e.key !== 'Enter' || isImeKey(e)) return;
+  if (visible('result') && MQ.battle.resultReady()) { e.preventDefault(); startGame(); }
+  else if (visible('title') && document.activeElement !== $('#nick') && curNick) { e.preventDefault(); startGame(); }
+});
+$('#startBtn').onclick = startGame;
+$('#retryBtn').onclick = startGame;
+$('#backBtn').onclick = toTitle;
+$('#pauseBtn').onclick = e => { e.currentTarget.blur(); pauseGame(); };
+$('#resumeBtn').onclick = resumeGame;
+$('#quitBtn').onclick = quitGame;
+bind('.back', toTitle);
+bind('.menubtn', b => openScreen(b.dataset.go));
+
+{
+  const first = MQ.series.last() || MQ.series.names()[0];
+  if (first) selectPlayer(first);
+}
+$('#mapLink').href = MQ.ui.href('launcher');
+MQ.hero.register(GAME_ID, STAGES.flatMap(s => s.areas.map(a => ({ id: areaKey(s.id, a.id), emoji: a.boss, name: `${a.name}（${s.name}）` }))));
+refreshTitle();
+if (!curNick) $('#nick').focus();
+</script>
+</body>
+</html>

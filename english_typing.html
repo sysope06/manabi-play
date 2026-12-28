@@ -1,0 +1,5291 @@
+<!DOCTYPE html>
+<!-- tools/build.py で生成。編集は src/ で行う -->
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>えいたんタイピング｜まなびクエスト</title>
+<style>
+/* 全ゲーム共通の見た目：色、文字、ボタン、タブ、表、HUD、カウントダウン、中断画面、結果画面 */
+  :root {
+    --bg: #eef4ff; --card: #fff; --ink: #1e293b; --sub: #64748b;
+    --pri: #2563eb; --acc: #f97316; --ok: #16a34a; --ng: #dc2626; --line: #cbd5e1;
+    --padx: 36px; --pady: 22px;  /* .screen の内側の余白。上下のバーが同じ幅だけ外へ広がる */
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; background: var(--bg); color: var(--ink);
+    font-family: "BIZ UDPGothic", "Hiragino Maru Gothic ProN", "Meiryo", sans-serif;
+    line-height: 1.35;  /* 既定の行の高さはフォントごとに違い、Chromebook では縦に伸びるため決めておく */
+    display: flex; justify-content: center; align-items: flex-start;
+  }
+  #app { width: min(960px, 96vw); margin: 16px 0; }
+  /* プレイ中と結果のほかは、横長の画面を生かして広げる（中は .cols で2列） */
+  #app:not(:has(#game:not(.hidden), #result:not(.hidden))) { width: min(1280px, 96vw); }
+  .screen { background: var(--card); border-radius: 20px; padding: var(--pady) var(--padx); box-shadow: 0 8px 30px rgba(37,99,235,.12); }
+  .hidden { display: none !important; }
+  h1 { margin: 0 0 2px; font-size: 32px; color: var(--pri); letter-spacing: .05em; }
+  .lead { margin: 0 0 12px; color: var(--sub); }
+  h2 { font-size: 18px; margin: 18px 0 8px; }
+  .cols { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: 0 32px; align-items: start; }
+  .cols > div > h2:first-child, .cols > div > .optcols:first-child h2 { margin-top: 0; }
+  input[type=text] { font-size: 20px; padding: 8px 12px; border: 2px solid var(--line); border-radius: 10px; width: 260px; font-family: inherit; }
+  input[type=text]:focus { outline: none; border-color: var(--pri); }
+  .modes { display: flex; flex-wrap: wrap; gap: 8px; }
+  .mode { font-family: inherit; font-size: 16px; border: 3px solid var(--line); background: #f8fafc; border-radius: 999px; padding: 6px 14px; cursor: pointer; color: var(--ink); white-space: nowrap; }
+  .mode.sel { border-color: var(--pri); background: #dbeafe; font-weight: bold; }
+  .mode:disabled { opacity: .35; cursor: not-allowed; }
+  .tabs.sub .tab { font-size: 13px; padding: 4px 12px; }
+  .row { display: flex; align-items: center; gap: 20px; margin-top: 24px; flex-wrap: wrap; }
+  .btn { font-family: inherit; font-size: 22px; font-weight: bold; padding: 12px 36px; border: none; border-radius: 999px; background: var(--acc); color: #fff; cursor: pointer; box-shadow: 0 4px 0 #c2410c; }
+  .btn:active { transform: translateY(2px); box-shadow: 0 2px 0 #c2410c; }
+  .btn.sub { background: #e2e8f0; color: var(--ink); box-shadow: 0 4px 0 #94a3b8; }
+  .note { font-size: 13px; color: var(--sub); }
+  .tabs { display: flex; gap: 6px; margin-bottom: 8px; }
+  .tab { font-family: inherit; border: none; background: #e2e8f0; padding: 6px 14px; border-radius: 8px 8px 0 0; cursor: pointer; font-size: 15px; }
+  .tab.sel { background: var(--pri); color: #fff; }
+  table { width: 100%; border-collapse: collapse; font-size: 16px; }
+  th, td { padding: 6px 10px; border-bottom: 1px solid #e2e8f0; text-align: left; }
+  th { color: var(--sub); font-weight: normal; font-size: 14px; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.me td { background: #fff7ed; font-weight: bold; }
+  .hud { display: flex; justify-content: space-between; font-size: 18px; color: var(--sub); }
+  .hud b { font-size: 28px; color: var(--ink); font-variant-numeric: tabular-nums; display: inline-block; }
+  .bar { height: 10px; background: #e2e8f0; border-radius: 99px; margin: 10px 0 24px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--pri); width: 100%; transition: width .1s linear; }
+  .bar i.low { background: var(--ng); }
+  kbd { background: #f1f5f9; border: 1px solid var(--line); border-bottom-width: 3px; border-radius: 6px; padding: 1px 8px; font-family: inherit; }
+  #count { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 140px; font-weight: bold; color: var(--pri); background: rgba(255,255,255,.85); border-radius: 20px; }
+  .score { font-size: 72px; font-weight: bold; color: var(--acc); margin: 0; }
+  .rank { font-size: 24px; margin: 4px 0 20px; }
+  .stats { display: flex; justify-content: center; gap: 40px; font-size: 16px; color: var(--sub); }
+  .stats b { display: block; font-size: 28px; color: var(--ink); }
+  .missed { text-align: left; max-width: 640px; margin: 0 auto; }
+  .missed li { padding: 6px 0; border-bottom: 1px solid #e2e8f0; display: flex; align-items: center; gap: 12px; list-style: none; }
+  .missed .en { font-family: "Consolas", monospace; font-size: 20px; font-weight: bold; }
+  .missed .jj { color: var(--sub); flex: 1; }
+  .say { border: none; background: #dbeafe; border-radius: 8px; cursor: pointer; font-size: 18px; padding: 2px 8px; }
+  .news { margin: 0 auto 8px; max-width: 640px; text-align: left; }
+  .news p { margin: 6px 0; padding: 8px 14px; border-radius: 10px; background: #f5f3ff; font-size: 17px; }
+  .news p.best { background: #fff7ed; font-weight: bold; }
+  .news p.chr { background: #ecfdf5; font-weight: bold; }
+  .linkbtn { border: none; background: none; color: var(--sub); text-decoration: underline; cursor: pointer; font-size: 13px; font-family: inherit; }
+  .btn.small { font-size: 17px; padding: 8px 22px; }
+  .btn:disabled { opacity: .4; cursor: not-allowed; }
+  .pausebtn { position: relative; z-index: 5; font-family: inherit; font-size: 15px; border: none; background: #e2e8f0; border-radius: 99px; padding: 4px 14px; margin-left: 16px; cursor: pointer; color: var(--ink); }
+  .pausebtn:hover { background: #cbd5e1; }
+  #pause { position: absolute; inset: 0; background: rgba(15,23,42,.55); border-radius: 20px; display: flex; align-items: center; justify-content: center; z-index: 10; }
+  #pause .pbox { background: #fff; border-radius: 18px; padding: 28px 40px; text-align: center; }
+  #pause .pbox p.t { font-size: 26px; font-weight: bold; margin: 0 0 20px; }
+  #pause .pbox .row { justify-content: center; margin-top: 0; }
+  .mq-confirm { position: fixed; inset: 0; background: rgba(15,23,42,.55); display: flex; align-items: center; justify-content: center; z-index: 100; }
+  .mq-confirm .pbox { background: #fff; border-radius: 18px; padding: 24px 32px; max-width: 520px; text-align: center; box-shadow: 0 10px 40px rgba(0,0,0,.3); }
+  .mq-confirm .pbox p { font-size: 18px; line-height: 1.6; margin: 0 0 20px; }
+  .mq-confirm .pbox .row { display: flex; gap: 16px; justify-content: center; }
+  h3 { font-size: 16px; margin: 16px 0 4px; color: var(--sub); }
+  /* 学年段階などを選ぶカード */
+  .levels { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .level { border: 3px solid var(--line); background: #f8fafc; border-radius: 14px; padding: 10px 12px; cursor: pointer; text-align: left; font-family: inherit; color: var(--ink); }
+  .level b { display: block; font-size: 20px; margin-bottom: 2px; }
+  .level span { font-size: 13px; color: var(--sub); }
+  .level.sel { border-color: var(--pri); background: #dbeafe; }
+  .level:disabled { opacity: .45; cursor: not-allowed; }
+  .players { display: flex; gap: 8px; flex-wrap: wrap; }
+  .pchip { font-family: inherit; font-size: 18px; border: 3px solid var(--line); background: #f8fafc; border-radius: 999px; padding: 6px 18px 6px 10px; cursor: pointer; color: var(--ink); display: flex; align-items: center; gap: 6px; }
+  .pchip.sel { border-color: var(--pri); background: #dbeafe; font-weight: bold; }
+  .pchip.add { border-style: dashed; color: var(--sub); padding-left: 18px; }
+  .newplayer { display: flex; gap: 10px; align-items: center; margin-top: 12px; }
+  .prow { display: flex; align-items: center; gap: 16px; padding: 8px 0; border-bottom: 1px solid #e2e8f0; }
+  .prow b { font-size: 18px; min-width: 160px; }
+  .prow .note { flex: 1; }
+  .opts label { font-size: 18px; margin-right: 24px; }
+  /* 上のバー＝移動（もどる・メニュー）、下のバー＝その画面の主な操作。どちらもスクロールしても見える */
+  .topbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    margin: calc(-1 * var(--pady)) calc(-1 * var(--padx)) 12px; padding: 10px var(--padx); background: #fff;
+    border-bottom: 1px solid #e2e8f0; border-radius: 20px 20px 0 0; }
+  .topbar .spacer { flex: 1; }
+  .navbtn { font-family: inherit; font-size: 15px; border: none; background: #f1f5f9; border-radius: 99px; padding: 7px 14px;
+    cursor: pointer; color: var(--ink); text-decoration: none; white-space: nowrap; }
+  .navbtn:hover { background: #e2e8f0; }
+  .actionbar { position: sticky; bottom: 0; z-index: 20; display: flex; align-items: center; gap: 20px; flex-wrap: wrap;
+    margin: 18px calc(-1 * var(--padx)) calc(-1 * var(--pady)); padding: 12px var(--padx); background: #fff;
+    border-top: 1px solid #e2e8f0; border-radius: 0 0 20px 20px; }
+  .actionbar.center { justify-content: center; }
+  /* 演出（fx.js）：重ね描きのレイヤー、揺れ、危険を知らせる赤い縁 */
+  .fxlayer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 6; }
+  .fx-shake { animation: fxShake .28s; }
+  .fx-shake-big { animation: fxShake .5s; }
+  @keyframes fxShake { 20% { transform: translate(-6px, 3px); } 40% { transform: translate(5px, -4px); } 60% { transform: translate(-4px, 2px); } 80% { transform: translate(3px, -1px); } }
+  .fx-danger { animation: fxDanger 1s infinite; }
+  @keyframes fxDanger { 50% { box-shadow: inset 0 0 0 4px rgba(239,68,68,.9), inset 0 0 40px rgba(239,68,68,.55); } }
+  /* バトルの舞台：エリアの色の上に夜の暗さを重ねる */
+  .battlefield { position: relative; overflow: hidden; border-radius: 14px; color: #fff;
+    background: linear-gradient(rgba(2,6,23,.55), rgba(2,6,23,.8)), var(--area-bg, #334155); }
+  .battlefield::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 30px; background: linear-gradient(rgba(0,0,0,.15), rgba(0,0,0,.45)); }
+  .battlefield .tag { position: absolute; top: 8px; font-size: 14px; font-weight: bold; background: rgba(15,23,42,.7); color: #e2e8f0; padding: 3px 12px; border-radius: 99px; z-index: 5; border: 1px solid rgba(148,163,184,.35); }
+  /* バトルの部品：体力などの目もり（.segbar）、ウェーブの進み具合（.wavetrack）、大きな文字（.battle-banner） */
+  .segbar { display: inline-flex; gap: 4px; }
+  .segbar .seg { width: 34px; height: 16px; border-radius: 4px; background: linear-gradient(#94a3b8, #475569); box-shadow: inset 0 -3px 0 rgba(0,0,0,.25); }
+  .segbar.hp .seg { background: linear-gradient(#fb7185, #be123c); }
+  .segbar .seg.lost { background: #e2e8f0; box-shadow: inset 0 0 0 2px #cbd5e1; }
+  .segbar .seg.fix { animation: segFix .6s; }
+  @keyframes segFix { 40% { transform: scale(1.4); background: #4ade80; } }
+  .wavetrack { display: flex; gap: 4px; padding: 3px 8px; }
+  .wavetrack i { font-style: normal; font-size: 12px; padding: 1px 7px; border-radius: 99px; background: rgba(148,163,184,.25); color: #cbd5e1; }
+  .wavetrack i.done { background: rgba(74,222,128,.25); color: #86efac; }
+  .wavetrack i.now { background: #f97316; color: #fff; box-shadow: 0 0 10px #f97316; }
+  .battle-banner { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 38px; font-weight: 900; letter-spacing: .08em; color: #fff;
+    text-shadow: 0 0 14px rgba(249,115,22,.9), 0 2px 8px rgba(0,0,0,.6); opacity: 0; z-index: 7; pointer-events: none; }
+  .battle-banner.show { animation: battleBanner 1.4s ease-out; }
+  .battle-banner.boss { color: #fce7f3; text-shadow: 0 0 18px #db2777, 0 2px 8px rgba(0,0,0,.6); font-size: 46px; }
+  @keyframes battleBanner { 0% { opacity: 0; transform: scale(1.8); } 15% { opacity: 1; transform: scale(.95); } 30% { transform: scale(1); } 80% { opacity: 1; } 100% { opacity: 0; } }
+  .bump { animation: bump .4s ease-out; }
+  @keyframes bump { 30% { transform: scale(1.6); } }
+  @keyframes march { 50% { transform: translateY(-4px); } }
+  /* タイトル画面のエリアのカード、2列の選択、結果画面 */
+  .level small { display: block; margin-top: 4px; font-size: 13px; color: var(--acc); font-weight: bold; }
+  .areas { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+  .area { border: 3px solid var(--line); border-radius: 14px; padding: 10px; cursor: pointer; text-align: left; font-family: inherit; color: var(--ink); background: var(--bg-area, #f8fafc); }
+  .area b { display: block; font-size: 17px; }
+  .area .e { font-size: 26px; }
+  .area span { display: block; font-size: 12px; color: var(--sub); margin-top: 2px; }
+  .optcols { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 4fr); gap: 20px; }
+  .area.sel { border-color: var(--pri); box-shadow: 0 0 0 3px #bfdbfe; }
+  .clearmark { font-size: 30px; font-weight: bold; margin: 0; }
+  #result { text-align: center; }
+  .missed .q { font-size: 20px; flex: 1; }
+  .missed .a { font-size: 20px; font-weight: bold; color: var(--ok); }
+  .missed .y { font-size: 14px; color: var(--sub); min-width: 120px; text-align: right; }
+  /* シリーズ共通の主人公（hero.js）：地図のカード、結果画面の獲得、装備の枠の色は段階（t1〜t4） */
+  .hero-card, .hero-gain { display: flex; gap: 14px; align-items: center; background: linear-gradient(135deg, #1e1b4b, #312e81); color: #e0e7ff;
+    border-radius: 16px; padding: 12px 18px; box-shadow: 0 4px 0 #1e1b4b; text-align: left; }
+  .hero-gain { display: block; max-width: 640px; margin: 10px auto; }
+  .hero-gain p { margin: 4px 0; font-size: 15px; }
+  .hero-gain .note, .hero-card .note { color: #a5b4fc; }
+  .hero-gain .hero-up { color: #fde047; font-weight: bold; font-size: 18px; }
+  .hero-ava { font-size: 40px; filter: drop-shadow(0 0 8px rgba(165,180,252,.7)); }
+  .hero-gain .hero-ava { font-size: 28px; }
+  .hero-main { flex: 1; }
+  .hero-row { display: flex; gap: 10px; align-items: center; }
+  .hero-lv { font-weight: 900; color: #fde047; }
+  .hero-exp { margin-left: auto; font-weight: bold; color: #86efac; font-size: 18px; }
+  .hero-xp { height: 10px; border-radius: 99px; background: rgba(148,163,184,.3); overflow: hidden; margin: 6px 0; }
+  .hero-xp i { display: block; height: 100%; background: linear-gradient(90deg, #22d3ee, #a78bfa); }
+  .hero-gears { display: flex; gap: 6px; }
+  .hero-gear { width: 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; font-size: 20px;
+    background: rgba(15,23,42,.5); border: 2px dashed rgba(148,163,184,.5); color: #64748b; }
+  .hero-gear.t1 { border: 2px solid #b45309; }
+  .hero-gear.t2 { border: 2px solid #cbd5e1; }
+  .hero-gear.t3 { border: 2px solid #67e8f9; box-shadow: 0 0 8px #67e8f9; }
+  .hero-gear.t4 { border: 2px solid #fde047; box-shadow: 0 0 12px #fde047; }
+  /* 「きろく」画面（recordview.js）と地図の「きろく」：まとめの数字、学習の記録の棒、成長グラフ、苦手の一覧 */
+  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .tiles + .cols { margin-top: 16px; }
+  .tile { background: #f8fafc; border-radius: 14px; padding: 12px 16px; }
+  .tile span { font-size: 13px; color: var(--sub); }
+  .tile b { display: block; font-size: 30px; font-variant-numeric: tabular-nums; }
+  .learnrow { display: grid; grid-template-columns: 170px 1fr 70px; gap: 12px; align-items: center; margin: 6px 0; }
+  .learnbar { height: 14px; border-radius: 99px; background: #e2e8f0; overflow: hidden; }
+  .learnbar i { display: block; height: 100%; background: linear-gradient(90deg, #22c55e, #16a34a); }
+  .learnrow span { font-variant-numeric: tabular-nums; color: var(--sub); text-align: right; }
+  .chart { position: relative; }
+  .chart svg { width: 100%; height: auto; display: block; }
+  .chart .tip { position: absolute; pointer-events: none; background: #1e293b; color: #fff; font-size: 13px; padding: 6px 10px; border-radius: 8px; white-space: nowrap; transform: translate(-50%, -110%); }
+  .rv-weak { max-width: none; padding: 0; text-align: left; }
+  .rv-weak li { display: grid; grid-template-columns: auto minmax(0, 1.3fr) minmax(0, 1fr) 90px; gap: 12px; align-items: center; }
+  .rv-weak li .note { text-align: right; }
+  /* 縦に低い画面（ノートPC・拡大表示の Chromebook）では、文字と余白をつめて1画面に収める */
+  @media (max-height: 720px) {
+    :root { --padx: 28px; --pady: 14px; }
+    #app { margin: 8px 0; }
+    h1 { font-size: 26px; }
+    h2 { font-size: 15px; margin: 9px 0 5px; }
+    .lead { font-size: 14px; margin-bottom: 6px; }
+    .topbar { padding-top: 6px; padding-bottom: 6px; margin-bottom: 8px; }
+    .actionbar { padding-top: 7px; padding-bottom: 9px; margin-top: 8px; }
+    .actionbar .btn { padding: 8px 32px; }
+    .pchip { font-size: 16px; padding-top: 3px; padding-bottom: 3px; }
+    .mode { font-size: 15px; padding: 4px 13px; }
+    .level { padding: 7px 10px; }
+    .level b { font-size: 18px; }
+    .areas { gap: 7px; }
+    .area { padding: 4px 8px; }
+    .area .e { font-size: 18px; line-height: 1.2; }
+    .area b { font-size: 15px; }
+    .note { margin: 5px 0; }
+    .tiles + .cols { margin-top: 10px; }
+    .tile { padding: 6px 14px; }
+    .tile b { font-size: 24px; }
+  }
+  /* 幅がせまい画面では1列にもどす */
+  @media (max-width: 860px) {
+    .cols { grid-template-columns: minmax(0, 1fr); }
+    .cols > div + div { margin-top: 18px; }
+  }
+</style>
+<style>
+  label.nick { display: flex; align-items: center; gap: 12px; font-size: 18px; }
+
+  #stage { height: 170px; margin: 0 0 12px; --rp: 0; }
+  #areaName { left: 12px; }
+  #dist { right: 12px; font-weight: normal; }
+  #scenery span { position: absolute; font-size: 30px; opacity: .55; }
+  #goal { position: absolute; right: 3%; bottom: 22px; font-size: 40px; z-index: 1; }
+  #player { position: absolute; bottom: 20px; left: calc(3% + var(--rp) * 82%); font-size: 50px; transition: left .15s ease-out; z-index: 3; }
+  #player.warp { transition: none; }
+  #runner { display: inline-block; transform: var(--face, scaleX(-1)); }
+  #runner.hop { animation: hop .18s ease-out; }
+  #runner.trip { animation: trip .3s; }
+  @keyframes hop { 50% { transform: var(--face, scaleX(-1)) translateY(calc(-1 * var(--h, 10px))); } }
+  #dust { position: absolute; right: 100%; bottom: 0; font-size: 26px; opacity: 0; transition: opacity .2s, font-size .2s; }
+  #player.t1 #dust { opacity: .5; font-size: 22px; }
+  #player.t2 #dust { opacity: .75; font-size: 30px; }
+  #player.t3 #dust { opacity: 1; font-size: 38px; }
+  #player.t3 #runner { filter: drop-shadow(0 0 6px #facc15); }
+  #dist b { color: #fdba74; }
+  @keyframes trip { 30% { transform: var(--face, scaleX(-1)) rotate(-25deg); } 70% { transform: var(--face, scaleX(-1)) rotate(10deg); } }
+  #banner { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 34px; font-weight: 900; letter-spacing: .06em; color: #fff; text-shadow: 0 0 14px rgba(249,115,22,.9), 0 2px 8px rgba(0,0,0,.6); opacity: 0; z-index: 7; pointer-events: none; }
+  #banner.show { animation: banner 1.4s ease-out; }
+  @keyframes banner { 0% { opacity: 0; transform: scale(.6); } 15% { opacity: 1; transform: scale(1.1); } 30% { transform: scale(1); } 80% { opacity: 1; } 100% { opacity: 0; } }
+
+  #game { position: relative; text-align: center; min-height: 480px; }
+  #combo.t1 { color: var(--acc); }
+  #combo.t2 { color: #db2777; }
+  #combo.t3 { color: #eab308; text-shadow: 0 0 10px rgba(234,179,8,.6); }
+  #combo.bump { animation: bump .4s ease-out; }
+  @keyframes bump { 30% { transform: scale(1.6); } }
+  #icon { font-size: 56px; height: 70px; line-height: 70px; }
+  #ja { font-size: 32px; font-weight: bold; min-height: 48px; margin: 4px 0 20px; }
+  #ja.listen { color: var(--sub); font-size: 24px; }
+  .answer { font-family: "Consolas", "BIZ UDGothic", monospace; font-size: 44px; min-height: 80px; line-height: 1.5; }
+  .answer.long { font-size: 30px; }
+  .word { display: inline-block; white-space: nowrap; }
+  .c { display: inline-block; min-width: .75em; margin: 0 2px; border-bottom: 4px solid var(--line); text-align: center; }
+  .c.ok { color: var(--ok); border-color: var(--ok); }
+  .c.hint { color: #94a3b8; }
+  .c.punct { border-color: transparent; color: var(--sub); }
+  .c.cur, .sp.cur { border-color: var(--acc); animation: blink 1s infinite; }
+  .sp { display: inline-block; width: .6em; border-bottom: 4px solid transparent; }
+  .answer.passed .c { color: var(--ng); border-color: var(--ng); }
+  .answer.done .c { color: var(--ok); }
+  .answer.shake { animation: shake .2s; }
+  @keyframes blink { 50% { border-color: transparent; } }
+  @keyframes shake { 25% { transform: translateX(-8px); } 75% { transform: translateX(8px); } }
+  .help { margin-top: 8px; font-size: 15px; color: var(--sub); }
+  .answer.pop { animation: pop .35s ease-out; }
+  @keyframes pop { 40% { transform: scale(1.08); } }
+  #float { height: 48px; margin-top: 4px; pointer-events: none; font-size: 34px; font-weight: bold; color: var(--acc); opacity: 0; }
+  #float.show { animation: floatUp .8s ease-out; }
+  #float.perfect { color: #eab308; text-shadow: 0 0 12px rgba(234,179,8,.5); }
+  @keyframes floatUp { 0% { opacity: 0; transform: translateY(10px) scale(.8); } 20% { opacity: 1; transform: translateY(0) scale(1.1); } 100% { opacity: 0; transform: translateY(-40px) scale(1); } }
+  #ime { margin-top: 16px; color: var(--ng); font-weight: bold; font-size: 18px; }
+
+  #result { text-align: center; }
+  .btn.dexbtn { background: #7c3aed; box-shadow: 0 4px 0 #5b21b6; }
+  #ghost { position: absolute; bottom: 20px; left: calc(3% + var(--p, 0) * 82%); font-size: 46px; opacity: .35; filter: grayscale(.7); transition: left .25s linear; z-index: 1; }
+  #ghost.warp { transition: none; }
+  #ghost span { display: inline-block; transform: var(--face, scaleX(-1)); }
+  #ghostInfo { left: 50%; transform: translateX(-50%); font-weight: normal; white-space: nowrap; }
+  #ghostInfo.ahead b { color: #86efac; }
+  #ghostInfo.behind b { color: #fca5a5; }
+  .dexbar { height: 14px; background: #e2e8f0; border-radius: 99px; overflow: hidden; margin: 12px 0 4px; }
+  .dexbar i { display: block; height: 100%; background: linear-gradient(90deg, #a78bfa, #7c3aed); }
+  .dexgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; margin-top: 16px; max-height: 60vh; overflow-y: auto; padding: 4px; }
+  .card { border: 2px solid #ddd6fe; background: #faf5ff; border-radius: 12px; padding: 8px; text-align: center; cursor: pointer; }
+  .card .i { font-size: 28px; height: 38px; }
+  .card .en { font-family: "Consolas", monospace; font-weight: bold; font-size: 15px; word-break: break-word; }
+  .card .jj { font-size: 12px; color: var(--sub); }
+  .card.lock { background: #f1f5f9; border-color: #e2e8f0; cursor: default; }
+  .card.lock .en { color: #94a3b8; }
+  .pchip span { font-size: 24px; display: inline-block; }
+  .themerow { margin-top: 12px; font-size: 16px; color: var(--sub); display: flex; align-items: center; gap: 10px; }
+  .themerow select { font-family: inherit; font-size: 17px; padding: 6px 10px; border: 2px solid var(--line); border-radius: 10px; color: var(--ink); background: #fff; min-width: 280px; }
+  .themerow select:disabled { opacity: .5; }
+  .pchip .fire { font-size: 13px; color: var(--acc); font-weight: bold; }
+  #memo { height: 22px; margin: -14px 0 8px; font-size: 15px; color: #eab308; letter-spacing: .1em; }
+  #memo span { color: var(--sub); letter-spacing: 0; font-size: 13px; margin-right: 6px; }
+  /* 追っ手：ランナーとの間が、のこり時間に比例する（--gap が 1→0）。画面の外なら左はしからのぞく */
+  #chaser { position: absolute; bottom: 18px; left: max(-6%, calc(3% + var(--rp) * 82% - 6% - var(--gap, 1) * 45%)); font-size: 58px; z-index: 2; transition: left .3s linear; }
+  #chaser span { display: inline-block; filter: drop-shadow(0 0 10px rgba(168,85,247,.9)); animation: chase .5s infinite; }
+  #chaser.rage span { filter: drop-shadow(0 0 14px rgba(239,68,68,1)); animation: chase .25s infinite; font-size: 66px; }
+  @keyframes chase { 50% { transform: translateY(-6px) rotate(-6deg); } }
+  /* 障害物：今の単語を打ち終わると、ちょうどランナーがたどり着く位置（--q）に置く */
+  #obstacle { position: absolute; bottom: 20px; left: calc(6% + var(--q, 0) * 82%); font-size: 46px; z-index: 2; transition: left .2s; transform-origin: 50% 100%; }
+  #obstacle.hit { animation: obHit .15s; }
+  #obstacle.break { opacity: 0; transform: scale(1.8) rotate(30deg); transition: opacity .3s, transform .3s; }
+  #obstacle.block { animation: obBlock .4s; filter: drop-shadow(0 0 10px #ef4444); }
+  @keyframes obHit { 50% { transform: scaleX(.85) rotate(-6deg); } }
+  @keyframes obBlock { 30% { transform: scale(1.3); } }
+  /* コンボが続くと流れる線 */
+  #stage.t2::before, #stage.t3::before { content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none;
+    background: repeating-linear-gradient(90deg, transparent 0 78px, rgba(255,255,255,.12) 78px 80px); background-size: 120px 100%; animation: speed .3s linear infinite; }
+  #stage.t3::before { background-image: repeating-linear-gradient(90deg, transparent 0 58px, rgba(250,204,21,.16) 58px 60px); animation-duration: .2s; }
+  @keyframes speed { to { background-position: -120px 0; } }
+  @media (max-height: 720px) {
+    #stage { height: 150px; }
+    #icon { font-size: 44px; height: 54px; line-height: 54px; }
+    #ja { font-size: 28px; min-height: 40px; margin-bottom: 8px; }
+    .answer { font-size: 38px; min-height: 60px; line-height: 1.4; }
+    .answer.long { font-size: 27px; }
+    .bar { margin-bottom: 12px; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <section id="title" class="screen">
+    <nav class="topbar">
+      <a class="navbtn" id="mapLink" href="#">🗺 地図へ</a>
+      <span class="spacer"></span>
+      <button class="navbtn menubtn" data-go="rank">🏆 ランキング</button>
+      <button class="navbtn menubtn" data-go="dex">📘 単語帳</button>
+      <button class="navbtn menubtn" data-go="records">📅 きろく</button>
+      <button class="navbtn menubtn" data-go="settings">⚙️ せってい</button>
+    </nav>
+    <h1>えいたんタイピング</h1>
+    <p class="lead">音を聞いて、日本語を見て、英語を打とう。</p>
+    <div class="cols">
+      <div>
+        <h2>プレイヤー</h2>
+        <div class="players" id="players"></div>
+        <div class="newplayer hidden" id="newPlayer">
+          <input type="text" id="nick" maxlength="12" placeholder="なまえを入力">
+          <button class="btn small" id="addPlayer">とうろく</button>
+          <button class="linkbtn" id="cancelNew">やめる</button>
+        </div>
+
+        <h2>レベル</h2>
+        <div class="levels" id="levels"></div>
+      </div>
+      <div>
+        <h2>モード</h2>
+        <div class="modes" id="modes"></div>
+        <div class="themerow">テーマ・単元 <select id="theme"></select></div>
+
+        <h2>出し方</h2>
+        <div class="modes" id="asks"></div>
+        <p class="note" id="askNote"></p>
+
+        <h2>ヒント</h2>
+        <div class="modes" id="hints"></div>
+        <p class="note" id="hintNote"></p>
+
+        <h2>あそびかた</h2>
+        <div class="modes" id="kinds"></div>
+        <p class="note" id="kindNote"></p>
+      </div>
+    </div>
+
+    <div class="actionbar">
+      <button class="btn" id="startBtn">スタート</button>
+      <span class="note" id="startNote"></span>
+    </div>
+  </section>
+
+  <section id="rank" class="screen hidden">
+    <div class="topbar"><button class="navbtn back">← タイトルへ</button></div>
+    <h1 style="margin-bottom:16px">🏆 ランキング</h1>
+    <div class="tabs" id="kindTabs"></div>
+    <div class="tabs" id="tabs"></div>
+    <div class="tabs sub" id="modeTabs"></div>
+    <div id="rankTable"></div>
+  </section>
+
+  <section id="records" class="screen hidden">
+    <div class="topbar"><button class="navbtn back">← タイトルへ</button></div>
+    <h1>📅 きろく</h1>
+    <div id="recView"></div>
+  </section>
+
+  <section id="settings" class="screen hidden">
+    <div class="topbar"><button class="navbtn back">← タイトルへ</button></div>
+    <h1>⚙️ せってい</h1>
+    <h2>音と演出</h2>
+    <div class="opts">
+      <label><input type="checkbox" id="sound" checked> 英語の読み上げ</label>
+      <label><input type="checkbox" id="se" checked> 効果音</label>
+      <label><input type="checkbox" id="fx" checked> 派手な演出</label>
+    </div>
+    <h2>このゲームの記録</h2>
+    <div id="playerList"></div>
+    <p class="note">記録はこのPCのブラウザに保存されます。プレイヤーの削除・すべての記録の消去・バックアップは、冒険の地図の「せってい」で行えます。</p>
+    <button class="btn sub small" id="clearBtn">このゲームの記録をすべて消す</button>
+  </section>
+
+  <section id="game" class="screen hidden">
+    <div class="hud">
+      <div><span id="timeLabel">のこり</span> <b id="time">60</b> <span id="timeUnit">秒</span></div>
+      <div>たんご <b id="words">0</b></div>
+      <div>コンボ <b id="combo">0</b></div>
+      <div>スコア <b id="score">0</b></div>
+    </div>
+    <div class="bar"><i id="bar"></i></div>
+    <div id="stage" class="battlefield">
+      <div id="areaName" class="tag"></div><div id="dist" class="tag"></div>
+      <div id="scenery"></div>
+      <div id="goal">🚩</div>
+      <div id="obstacle"></div>
+      <div id="chaser" class="hidden"><span>👹</span></div>
+      <div id="ghostInfo" class="tag hidden"></div>
+      <div id="ghost" class="hidden"><span id="ghostRunner">🏃</span></div>
+      <div id="player"><span id="dust">💨</span><span id="runner">🏃</span></div>
+      <div id="banner"></div>
+    </div>
+    <div id="icon"></div>
+    <div id="ja"></div>
+    <div id="memo"></div>
+    <div class="answer" id="answer"></div>
+    <div id="float"></div>
+    <div id="ime" class="hidden">半角英数モードに切り替えてね（「半角/全角」キー）</div>
+    <div class="help"><kbd>Enter</kbd> もう一度きく　<kbd>Esc</kbd> パス（答えを見る）<button class="pausebtn" id="pauseBtn">⏸ 中断</button></div>
+    <div id="pause" class="hidden">
+      <div class="pbox">
+        <p class="t">⏸ 一時停止中</p>
+        <div class="row">
+          <button class="btn" id="resumeBtn">つづける（Enter）</button>
+          <button class="btn sub" id="quitBtn">やめてタイトルへ</button>
+        </div>
+        <p class="note">やめた回はランキングと自己ベストには記録されません。単語帳と苦手単語は保存されます。</p>
+      </div>
+    </div>
+    <div id="count" class="hidden"></div>
+  </section>
+
+  <section id="result" class="screen hidden">
+    <p class="note" id="resLevel"></p>
+    <p class="score" id="resScore">0</p>
+    <p class="rank" id="resRank"></p>
+    <div class="news" id="resNews"></div>
+    <div id="resHero"></div>
+    <div class="stats">
+      <div>たんご<b id="resWords">0</b></div>
+      <div>正しく打てた文字<b id="resCorrect">0</b></div>
+      <div>最大コンボ<b id="resCombo">0</b></div>
+      <div>とうたつ<b id="resArea">-</b></div>
+      <div>正確さ<b id="resAcc">0%</b></div>
+    </div>
+    <h2>復習しよう</h2>
+    <ul class="missed" id="resMissed"></ul>
+    <div class="actionbar center">
+      <button class="btn" id="retryBtn">もう一度（Enter）</button>
+      <button class="btn sub" id="backBtn">タイトルへ</button>
+    </div>
+  </section>
+
+  <section id="dex" class="screen hidden">
+    <div class="topbar"><button class="navbtn back" id="dexBack">← タイトルへ</button></div>
+    <h1 style="margin-bottom:4px">📘 単語帳</h1>
+    <p class="note">ヒントを見ずに、ノーミスで打てた単語が入ります。</p>
+    <p class="lead" id="dexWho"></p>
+    <div class="tabs" id="dexTabs"></div>
+    <div class="dexbar"><i id="dexBar"></i></div>
+    <p class="note" id="dexCount"></p>
+    <div class="dexgrid" id="dexGrid"></div>
+  </section>
+
+</div>
+
+<script>
+// 全ゲーム共通の小さな道具。ほかの共通部品より先に読み込む
+window.MQ = window.MQ || {};
+MQ.util = (() => {
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const today = () => ymd(new Date());
+
+  // 連続で遊んだ日数（今日まだ遊んでいなければ昨日から数える）。days は { 'YYYY-MM-DD': ... }
+  function streak(days) {
+    days = days || {};
+    const d = new Date();
+    if (!days[ymd(d)]) d.setDate(d.getDate() - 1);
+    let n = 0;
+    while (days[ymd(d)]) { n++; d.setDate(d.getDate() - 1); }
+    return n;
+  }
+
+  // 文字列から決まる乱数（今日のチャレンジで全員に同じ順番を出すため）
+  function seededRandom(str) {
+    let a = 2166136261;
+    for (const c of str) { a ^= c.codePointAt(0); a = Math.imul(a, 16777619); }
+    a >>>= 0;
+    return () => {
+      a = a + 0x6D2B79F5 | 0;
+      let t = Math.imul(a ^ a >>> 15, 1 | a);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+
+  // 重み付きで1つ選ぶ
+  function weighted(list, weightOf, rand = Math.random) {
+    const ws = list.map(weightOf);
+    let r = rand() * ws.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < list.length; i++) { r -= ws[i]; if (r < 0) return list[i]; }
+    return list[list.length - 1];
+  }
+
+  // 日本語入力（IME）変換中のキーか
+  const isImeKey = e => e.isComposing || e.key === 'Process' || e.keyCode === 229;
+
+  return { esc, ymd, today, streak, seededRandom, weighted, isImeKey };
+})();
+</script>
+<script>
+// 保存（localStorage）。壊れたデータや保存失敗でも止まらず、既定値で続ける
+window.MQ = window.MQ || {};
+MQ.storage = {
+  // このシリーズの保存キーの一覧
+  keys() {
+    try { return Object.keys(localStorage).filter(k => k === 'manabi-quest-v1' || k.startsWith('manabi-quest.')); } catch (e) { return []; }
+  },
+  remove(key) { try { localStorage.removeItem(key); } catch (e) { } },
+  load(key) {
+    try { const v = JSON.parse(localStorage.getItem(key)); return v && typeof v === 'object' ? v : null; } catch (e) { return null; }
+  },
+  save(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch (e) { return false; }
+  },
+};
+
+// シリーズ共通：プレイヤー一覧（各ゲームの進み具合の一言を含む）・最後に選んだプレイヤー・設定。
+// 書き込みのたびに読み直すので、別タブで開いた別ゲームの変更を消さない
+MQ.series = (() => {
+  const KEY = 'manabi-quest-v1';
+  const DEFAULT_SETTINGS = { sound: true, se: true, fx: true };
+  const obj = v => v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  function read() {
+    const v = obj(MQ.storage.load(KEY));
+    const players = {};
+    Object.entries(obj(v.players)).forEach(([n, p]) => { p = obj(p); players[n] = { created: 0, lastPlayed: 0, ...p, games: obj(p.games) }; });
+    return { version: 1, players, last: players[v.last] ? v.last : null, settings: { ...DEFAULT_SETTINGS, ...obj(v.settings) } };
+  }
+  function update(fn) { const d = read(); fn(d); MQ.storage.save(KEY, d); }
+
+  return {
+    names: () => { const p = read().players; return Object.keys(p).sort((a, b) => p[b].lastPlayed - p[a].lastPlayed); },
+    has: name => !!read().players[name],
+    last: () => read().last,
+    add: name => update(d => { d.players[name] = d.players[name] || { created: Date.now(), lastPlayed: 0, games: {} }; d.last = name; }),
+    select: name => update(d => { if (d.players[name]) d.last = name; }),
+    touch: name => update(d => { if (d.players[name]) d.players[name].lastPlayed = Date.now(); }),
+    // ランチャーに出す、ゲームごとの進み具合の一言
+    summaries: name => { const p = read().players[name]; return p ? p.games : {}; },
+    setSummary: (name, gameId, text) => update(d => { const p = d.players[name]; if (!p) return; if (text) p.games[gameId] = { text, at: Date.now() }; else delete p.games[gameId]; }),
+    clearSummaries: gameId => update(d => Object.values(d.players).forEach(p => { delete p.games[gameId]; })),
+    remove: name => update(d => { delete d.players[name]; if (d.last === name) d.last = null; }),
+    clearPlayers: () => update(d => { d.players = {}; d.last = null; }),
+    setting: id => read().settings[id] !== false,
+    setSetting: (id, value) => update(d => { d.settings[id] = value; }),
+  };
+})();
+
+// ゲームごとの記録。fresh() が返す形を既定値とし、足りない項目は補う
+// migrate(古いデータ, 古い版) を渡すと、今の版のデータがないときに古い版から移す（移せたら古いキーは消す）。
+// migrate がなければ古い版は引き継がず、そのキーを消す
+MQ.gameStore = (gameId, version, fresh, migrate) => {
+  const keyOf = v => `manabi-quest.${gameId}-v${v}`;
+  const key = keyOf(version);
+  if (!migrate) for (let old = version - 1; old >= 1; old--) MQ.storage.remove(keyOf(old));
+  const fromOld = () => {
+    for (let old = version - 1; migrate && old >= 1; old--) {
+      const ov = MQ.storage.load(keyOf(old));
+      if (!ov) continue;
+      let v = null;
+      try { v = migrate(ov, old); } catch (e) { v = null; }
+      if (v) { MQ.storage.save(key, v); MQ.storage.remove(keyOf(old)); }
+      return v;
+    }
+    return null;
+  };
+  const load = () => {
+    const v = MQ.storage.load(key) || fromOld(), d = fresh();
+    if (v) Object.keys(d).forEach(k => { if (v[k] && typeof v[k] === typeof d[k]) d[k] = v[k]; });
+    return d;
+  };
+  return { key, fresh, load, save: data => MQ.storage.save(key, data) };
+};
+
+// すべてのゲームにまたがる記録の操作。ゲームの記録は { players: { 名前: … }, rankings: { キー: [{ nick, … }] } } の形にそろえる
+MQ.records = {
+  // 1つのゲームの記録 d から、name の記録とランキングを消す
+  removeFrom(d, name) {
+    if (d.players) delete d.players[name];
+    Object.values(d.rankings || {}).forEach(list => {
+      if (Array.isArray(list)) for (let i = list.length - 1; i >= 0; i--) if (list[i] && list[i].nick === name) list.splice(i, 1);
+    });
+  },
+  // すべてのゲームから name を消す
+  removePlayer(name) {
+    MQ.series.remove(name);
+    MQ.storage.keys().filter(k => k !== 'manabi-quest-v1').forEach(k => {
+      const d = MQ.storage.load(k);
+      if (d) { this.removeFrom(d, name); MQ.storage.save(k, d); }
+    });
+  },
+  clearAll() { MQ.storage.keys().forEach(k => { if (k !== 'manabi-quest-v1') MQ.storage.remove(k); }); MQ.series.clearPlayers(); },
+};
+
+// バックアップ：すべての記録を1つの JSON ファイルに書き出す・読み込む
+MQ.backup = {
+  APP: 'manabi_quest',
+  snapshot() {
+    const data = {};
+    MQ.storage.keys().forEach(k => { const v = MQ.storage.load(k); if (v) data[k] = v; });
+    return { app: this.APP, version: 1, exportedAt: new Date().toISOString(), data };
+  },
+  download() {
+    const json = JSON.stringify(this.snapshot(), null, 1);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+    a.download = `manabi_quest_backup_${MQ.util.today()}.json`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  },
+  // 書き出したファイルの中身（テキスト）で今の記録を置き換える。成功なら true、形が違えばエラーの文を返す
+  restore(text) {
+    let v;
+    try { v = JSON.parse(text); } catch (e) { return 'JSON として読めませんでした。'; }
+    if (!v || v.app !== this.APP || !v.data || typeof v.data !== 'object') return 'まなびクエストのバックアップファイルではありません。';
+    const keys = Object.keys(v.data).filter(k => k === 'manabi-quest-v1' || k.startsWith('manabi-quest.'));
+    if (!keys.length) return '記録が入っていません。';
+    MQ.storage.keys().forEach(k => MQ.storage.remove(k));
+    keys.forEach(k => MQ.storage.save(k, v.data[k]));
+    return true;
+  },
+};
+</script>
+<script>
+// 効果音（Web Audio でその場で合成）。設定「効果音」がオフなら鳴らさない
+window.MQ = window.MQ || {};
+MQ.sound = (() => {
+  let actx = null, master = null, echo = null, clickBuf = null;
+  const on = () => MQ.series.setting('se');
+
+  // 最初のユーザー操作のあとに呼ぶ（ブラウザは操作前の音を止めるため）
+  function unlock() {
+    try {
+      if (actx && actx.state === 'closed') actx = clickBuf = null; // 出力機器の切り替えなどで閉じたら作り直す
+      if (!actx) {
+        actx = new (window.AudioContext || window.webkitAudioContext)();
+        master = actx.createGain(); master.gain.value = 0.4;
+        master.connect(actx.createDynamicsCompressor()).connect(actx.destination);
+        echo = actx.createDelay(); echo.delayTime.value = 0.16;
+        const fb = actx.createGain(); fb.gain.value = 0.35;
+        const wet = actx.createGain(); wet.gain.value = 0.3;
+        echo.connect(fb).connect(echo);
+        echo.connect(wet).connect(master);
+      }
+      if (actx.state === 'suspended') actx.resume();
+    } catch (e) { actx = null; }
+    return actx;
+  }
+  // 鳴らせる状態なら開始時刻を返す。止まっている間に予約すると再開時にまとめて遅れて鳴るので、そのときは鳴らさない
+  const start = (delay = 0) => on() && unlock() && actx.state === 'running' ? actx.currentTime + delay : null;
+
+  function tone(f, t, dur, { type = 'sine', vol = 0.2, attack = 0.005, glideTo = null, wet = false } = {}) {
+    const o = actx.createOscillator(), gn = actx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f, t);
+    if (glideTo) o.frequency.exponentialRampToValueAtTime(glideTo, t + dur);
+    gn.gain.setValueAtTime(0, t);
+    gn.gain.linearRampToValueAtTime(vol, t + attack);
+    gn.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(gn).connect(master);
+    if (wet) gn.connect(echo);
+    o.start(t); o.stop(t + dur + 0.05);
+  }
+  function bell(f, t, dur, vol) {
+    tone(f, t, dur, { vol });
+    tone(f * 2, t, dur * 0.6, { vol: vol * 0.3 });
+    tone(f * 3, t, dur * 0.3, { vol: vol * 0.1 });
+  }
+  // ペンタトニック（ド レ ミ ソ ラ）で step 段上の音
+  const PENTA = [0, 2, 4, 7, 9];
+  const penta = step => 523.25 * Math.pow(2, (PENTA[step % 5] + 12 * Math.floor(step / 5)) / 12);
+
+  // メカニカルキー風：押し込みの「カチ」＋戻りの「ッ」＋低い胴鳴り
+  function click(t) {
+    if (!clickBuf) {
+      clickBuf = actx.createBuffer(1, Math.floor(actx.sampleRate * 0.012), actx.sampleRate);
+      const d = clickBuf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 6);
+    }
+    const snap = (when, gain, hp) => {
+      const src = actx.createBufferSource(), f = actx.createBiquadFilter(), gn = actx.createGain();
+      src.buffer = clickBuf;
+      f.type = 'highpass'; f.frequency.value = hp;
+      gn.gain.value = gain;
+      src.connect(f).connect(gn).connect(master);
+      src.start(when);
+    };
+    snap(t, 2.6, 1800);
+    snap(t + 0.014, 1.2, 2800);
+    tone(2400, t, 0.008, { type: 'square', vol: 0.08, attack: 0.0005, glideTo: 1200 });
+    tone(170, t, 0.05, { vol: 0.35, attack: 0.001, glideTo: 80 });
+  }
+
+  return {
+    unlock,
+    // 正しく打てた音。combo で音程が上がり、tier（0〜3）で音色が重なる
+    key(combo, tier) {
+      const t = start(); if (t === null) return;
+      const f = penta(combo % 10), vol = 0.26 - (combo % 10) * 0.008, wet = tier >= 3;
+      click(t);
+      tone(f, t + 0.01, 0.1 + tier * 0.04, { type: 'triangle', vol: vol * 0.8, attack: 0.002, wet });
+      if (tier >= 1) tone(f * 2, t, 0.1 + tier * 0.03, { vol: vol * 0.35, wet });
+      if (tier >= 2) tone(f * 1.5, t + 0.015, 0.2, { vol: vol * 0.4, wet });
+    },
+    comboUp(tier) {
+      const t = start(0.05); if (t === null) return;
+      const base = [659.25, 783.99, 1046.5][tier - 1] || 1046.5;
+      [1, 1.25, 1.5, 2].forEach((m, i) => bell(base * m, t + i * 0.045, 0.45, 0.07));
+    },
+    miss() {
+      const t = start(); if (t === null) return;
+      tone(200, t, 0.16, { type: 'triangle', vol: 0.22, glideTo: 120 });
+    },
+    clear(perfect) {
+      const t = start(0.04); if (t === null) return;
+      [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => bell(f, t + i * 0.06, 0.7, 0.13));
+      if (perfect) [1318.5, 1568, 2093].forEach((f, i) => bell(f, t + 0.26 + i * 0.05, 0.5, 0.06));
+    },
+    pass() {
+      const t = start(); if (t === null) return;
+      bell(392, t, 0.3, 0.1); bell(329.6, t + 0.12, 0.4, 0.1);
+    },
+    count(go) {
+      const t = start(); if (t === null) return;
+      bell(go ? 1046.5 : 523.25, t, go ? 0.5 : 0.2, 0.12);
+    },
+    area() {
+      const t = start(0.05); if (t === null) return;
+      [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(f, t + i * 0.08, 0.15, { type: 'square', vol: 0.05 }));
+      [783.99, 1046.5, 1318.5].forEach(f => bell(f, t + 0.34, 1.2, 0.09));
+      tone(1568, t + 0.34, 0.8, { vol: 0.04, wet: true });
+    },
+    end() {
+      const t = start(); if (t === null) return;
+      [392, 523.25, 659.25, 783.99].forEach(f => bell(f, t, 1.2, 0.08));
+    },
+  };
+})();
+</script>
+<script>
+// 読み上げ（Web Speech API）。設定「読み上げ」がオフ、使えないブラウザ、その言語の声がない環境では何もしない
+window.MQ = window.MQ || {};
+MQ.speech = (() => {
+  const ok = 'speechSynthesis' in window;
+  const voices = {};
+  const GAP = 60; // 止めてから次を話させるまでの間（ms）
+  const LOAD_WAIT = 1000; // 声の一覧がまだ空のとき、読み込みを待つ長さ（ms）
+  const listeners = [];
+  let current = null, timer = 0, stoppedAt = -GAP, count = 0, waiting = null;
+
+  // 端末内の声を優先する（ネット経由の声は遅れたり途中で止まったりするため）
+  function pick(vs, lang) {
+    const score = v => (v.lang.replace('_', '-') === lang ? 2 : 0) + (v.localService ? 4 : 0) + (/online|natural|google/i.test(v.name) ? 0 : 1);
+    const cands = vs.filter(v => v.lang && v.lang.replace('_', '-').startsWith(lang.slice(0, 2)));
+    return cands.sort((a, b) => score(b) - score(a))[0] || null;
+  }
+  function load() {
+    try {
+      const vs = speechSynthesis.getVoices();
+      voices.en = pick(vs, 'en-US');
+      voices.ja = pick(vs, 'ja-JP');
+      count = vs.length;
+    } catch (e) { }
+    if (count && waiting) waiting();
+    listeners.forEach(fn => fn());
+  }
+  if (ok) {
+    load();
+    try { speechSynthesis.addEventListener('voiceschanged', load); } catch (e) { speechSynthesis.onvoiceschanged = load; }
+  }
+
+  // 声の一覧はあるのに、その言語の声がない。このまま話させると、ほかの言語（日本語など）の声で読まれてしまう
+  const missing = (lang = 'en-US') => count > 0 && !voices[lang.slice(0, 2)];
+
+  function cancel() {
+    clearTimeout(timer);
+    current = waiting = null;
+    if (!ok) return;
+    try {
+      if (speechSynthesis.speaking || speechSynthesis.pending || speechSynthesis.paused) { speechSynthesis.cancel(); stoppedAt = performance.now(); }
+    } catch (e) { }
+  }
+  function say(text, { lang = 'en-US', rate = 0.9 } = {}) {
+    if (!available(lang)) return;
+    cancel();
+    const go = () => {
+      clearTimeout(timer);
+      waiting = null;
+      if (missing(lang)) return;
+      try {
+        if (speechSynthesis.paused) speechSynthesis.resume();
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = lang; u.rate = rate;
+        const v = voices[lang.slice(0, 2)];
+        if (v) u.voice = v;
+        u.onend = u.onerror = () => { if (current === u) current = null; };
+        current = u; // 再生前に捨てられないよう参照を持っておく
+        speechSynthesis.speak(u);
+      } catch (e) { }
+    };
+    // 一覧がまだ空なら、届くまで待つ。届かない環境では言語の指定だけで話させる
+    if (!count) { waiting = go; timer = setTimeout(go, LOAD_WAIT); return; }
+    // 止めた直後に話させると Chrome が新しい発話を捨てることがあるので、少し間をあける
+    const wait = stoppedAt + GAP - performance.now();
+    if (wait > 0) timer = setTimeout(go, wait); else go();
+  }
+  // 読み上げが使えて、設定でオンになっていて、その言語の声があるか
+  const available = lang => ok && !!MQ.series.setting('sound') && !missing(lang);
+  // 声の一覧が変わったときに呼ぶ関数を登録する（一覧はページを開いたあとで届くことがある）
+  const onChange = fn => { listeners.push(fn); };
+  return { say, cancel, available, missing, onChange };
+})();
+</script>
+<script>
+// ランキング（スコアの高い順、同点は正確さの高い順）
+window.MQ = window.MQ || {};
+MQ.ranking = {
+  // list に entry を加えて並べ直し、limit 件に切る。entry の順位（0始まり、圏外は -1）を返す
+  add(list, entry, limit = 100) {
+    list.push(entry);
+    list.sort((a, b) => b.score - a.score || (b.acc || 0) - (a.acc || 0));
+    if (list.length > limit) list.length = limit;
+    return list.indexOf(entry);
+  },
+  // 表示用の日時 "M/D H:MM"
+  stamp(d = new Date()) { return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; },
+};
+</script>
+<script>
+// 苦手の記録。weak は { 問題ID: 苦手度 }
+window.MQ = window.MQ || {};
+MQ.review = {
+  // まちがえた・パスした：苦手度を上げる
+  miss(weak, id) { weak[id] = (weak[id] || 0) + 1; },
+  // ノーミスで正解：苦手度を下げる。0 になったら（苦手そつぎょう）true
+  hit(weak, id) {
+    if (!weak[id]) return false;
+    if (--weak[id] > 0) return false;
+    delete weak[id];
+    return true;
+  },
+  // 出題の重み：苦手度が高いほど出やすい（上限あり）
+  weight: (weak, id, cap = 3) => 1 + Math.min(weak[id] || 0, cap),
+};
+</script>
+<script>
+// 画面まわりの共通の道具。画面は class="screen" の要素で、表示中の1つ以外に hidden を付ける
+window.MQ = window.MQ || {};
+MQ.ui = (() => {
+  const $ = s => document.querySelector(s);
+  const show = id => { document.querySelectorAll('.screen').forEach(el => el.classList.toggle('hidden', el.id !== id)); window.scrollTo(0, 0); };
+  const visible = id => { const el = document.getElementById(id); return !!el && !el.classList.contains('hidden'); };
+  // sel に合うボタンすべてに、クリックで fn(ボタン) を割り当てる
+  const bind = (sel, fn) => document.querySelectorAll(sel).forEach(b => b.onclick = () => fn(b));
+  // ランチャー（'launcher'）やゲーム（ゲームID）へのリンク先。dist では同じフォルダ、src を直接開いたときは src の中を指す
+  function href(target) {
+    const built = !document.querySelector('script[src]');
+    if (built) return target === 'launcher' ? 'index.html' : `${target}.html`;
+    const url = location.href, i = url.lastIndexOf('/src/');
+    const base = i >= 0 ? url.slice(0, i + 5) : './';
+    return base + (target === 'launcher' ? 'launcher/index.html' : `games/${target}/index.html`);
+  }
+  // ページ内の確認画面（confirm() の代わり。埋め込み先で confirm() が使えなくても動く）。
+  // 「はい」で onYes、「やめる」・Esc・外側のクリックで onNo を呼ぶ
+  function confirm(text, onYes, onNo) {
+    const box = document.createElement('div');
+    box.className = 'mq-confirm';
+    box.setAttribute('role', 'alertdialog');
+    box.innerHTML = '<div class="pbox"><p></p><div class="row"><button class="btn small sub no">やめる</button><button class="btn small yes">はい</button></div></div>';
+    box.querySelector('p').textContent = text;
+    const close = fn => { document.removeEventListener('keydown', onKey, true); box.remove(); if (fn) fn(); };
+    // 開いている間は、キーをゲーム側に渡さない（ボタンの Enter・Space・Tab はそのまま効く）
+    const onKey = e => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); close(onNo); } };
+    box.querySelector('.yes').onclick = () => close(onYes);
+    box.querySelector('.no').onclick = () => close(onNo);
+    box.onclick = e => { if (e.target === box) close(onNo); };
+    document.addEventListener('keydown', onKey, true);
+    document.body.appendChild(box);
+    box.querySelector('.no').focus();
+  }
+  // Esc：表示中の画面の上のバーに「もどる」があれば押す
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    const back = document.querySelector('.screen:not(.hidden) .topbar .back');
+    if (back) { e.preventDefault(); back.click(); }
+  });
+  return { $, show, visible, bind, href, confirm };
+})();
+</script>
+<script>
+// プレイヤー選択（名前のボタン列と新規登録欄）。label(名前) はボタンの中身の HTML。#players・#newPlayer・#nick・#addPlayer・#cancelNew を使う
+window.MQ = window.MQ || {};
+MQ.playerPicker = ({ current, onChange, label = n => MQ.util.esc(n) }) => {
+  const { $, bind } = MQ.ui, { esc } = MQ.util;
+  let adding = false;
+
+  function render() {
+    const names = MQ.series.names(), cur = current();
+    $('#players').innerHTML = names.map(n =>
+      `<button class="pchip${n === cur ? ' sel' : ''}" data-name="${esc(n)}">${label(n)}</button>`).join('') +
+      '<button class="pchip add" id="addChip">＋ あたらしいプレイヤー</button>';
+    bind('.pchip[data-name]', b => { adding = false; onChange(b.dataset.name, false); });
+    $('#addChip').onclick = () => { adding = true; render(); $('#nick').focus(); };
+    $('#newPlayer').classList.toggle('hidden', !(adding || !names.length));
+    $('#cancelNew').classList.toggle('hidden', !names.length);
+  }
+  function add() {
+    const name = $('#nick').value.trim().slice(0, 12);
+    if (!name) { $('#nick').focus(); return; }
+    MQ.series.add(name);
+    $('#nick').value = '';
+    adding = false;
+    onChange(name, true);
+  }
+  $('#addPlayer').onclick = add;
+  $('#cancelNew').onclick = () => { adding = false; $('#nick').value = ''; render(); };
+  $('#nick').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !MQ.util.isImeKey(e)) { e.preventDefault(); e.stopPropagation(); add(); }
+  });
+  return { render };
+};
+</script>
+<script>
+// ゲームのタイトル周りの共通部品：記録の読み書きとプロフィール、選んだ項目の保存、選択ボタン、タブ、ランキング表、せってい画面。
+// storage.js・ui.js の後に読み込む
+window.MQ = window.MQ || {};
+MQ.gameKit = (() => {
+  const { $, bind } = MQ.ui, { esc } = MQ.util;
+  const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+
+  // ゲームの記録（MQ.gameStore）。プロフィールは maps の項目をオブジェクトに、stats を既定値で補う
+  function data(STORE, { maps = [], stats = {} } = {}) {
+    let store = STORE.load();
+    return {
+      get store() { return store; },
+      save: () => STORE.save(store),
+      // このゲームの記録をすべて消す
+      reset() { store = STORE.fresh(); STORE.save(store); },
+      profileOf(nick, create) {
+        let p = store.players[nick];
+        if (!p || typeof p !== 'object') { p = {}; if (create) store.players[nick] = p; }
+        [...maps, 'prefs'].forEach(k => { p[k] = obj(p[k]); });
+        p.stats = { ...stats, ...obj(p.stats) };
+        return p;
+      },
+      rankList: key => (store.rankings[key] = Array.isArray(store.rankings[key]) ? store.rankings[key] : []),
+    };
+  }
+
+  // プレイヤーごとに覚えておく選択。fields = [{ key, get(), set(値), ok(値), def }]（前の項目に合うかを見るものは後ろに置く）。
+  // 覚えた値が使えないとき、def があればそれにもどし、なければ今の選択のままにする
+  function prefs(fields) {
+    return {
+      apply(pr) {
+        pr = obj(pr);
+        fields.forEach(f => { if (pr[f.key] !== undefined && f.ok(pr[f.key])) f.set(pr[f.key]); else if (f.def !== undefined) f.set(f.def); });
+      },
+      collect: () => Object.fromEntries(fields.map(f => [f.key, f.get()])),
+    };
+  }
+
+  // 選択ボタンの列（class="mode"、data-<attr>）。list = [{ id, name, off }]
+  function choices(sel, list, cur, attr, onPick) {
+    $(sel).innerHTML = list.map(x => `<button class="mode${x.id === cur ? ' sel' : ''}" data-${attr}="${esc(x.id)}"${x.off ? ' disabled' : ''}>${x.name}</button>`).join('');
+    bind(`${sel} .mode`, b => onPick(b.dataset[attr]));
+  }
+
+  // タブの列（class="tab"、data-<attr>）。list = [{ id, name }]
+  function tabs(sel, list, cur, onPick, attr = 'id') {
+    $(sel).innerHTML = list.map(x => `<button class="tab${x.id === cur ? ' sel' : ''}" data-${attr}="${esc(x.id)}">${x.name}</button>`).join('');
+    bind(`${sel} .tab`, b => onPick(b.dataset[attr]));
+  }
+
+  // ランキング表（上位10件）。cols = [[見出し, 行 => HTML, 数字なら true]]。順位・なまえ・日時は共通
+  function rankTable(sel, list, me, cols) {
+    list = list.slice(0, 10);
+    $(sel).innerHTML = list.length
+      ? `<table><tr><th>順位</th><th>なまえ</th>${cols.map(c => `<th>${c[0]}</th>`).join('')}<th>日時</th></tr>` +
+        list.map((r, i) => `<tr class="${r === me ? 'me' : ''}"><td>${i + 1}</td><td>${esc(r.nick)}</td>` +
+          cols.map(c => `<td${c[2] ? ' class="num"' : ''}>${c[1](r)}</td>`).join('') + `<td>${esc(r.time)}</td></tr>`).join('') + '</table>'
+      : '<p class="note">まだ記録がありません。</p>';
+  }
+
+  // せってい画面：効果音などの切りかえ（#se・#fx・#sound のうちあるもの）、プレイヤーごとの「このゲームの記録を消す」、#clearBtn（すべて消す）。
+  // opt = { data, gameId, name: ゲーム名, what: 消える記録の説明, who(名前) => HTML, note(プロフィール) => 文, onCleared(名前 | null) }
+  function settings({ data: D, gameId, name, what, who = esc, note, onCleared = () => {} }) {
+    const ids = ['sound', 'se', 'fx'].filter(id => document.getElementById(id));
+    ids.forEach(id => { $('#' + id).onchange = () => MQ.series.setSetting(id, $('#' + id).checked); });
+    function render() {
+      ids.forEach(id => { $('#' + id).checked = MQ.series.setting(id); });
+      const names = MQ.series.names();
+      $('#playerList').innerHTML = names.length ? names.map(n =>
+        `<div class="prow"><b>${who(n)}</b><span class="note">${note(D.profileOf(n))}</span>` +
+        `<button class="linkbtn" data-del="${esc(n)}">このゲームの記録を消す</button></div>`).join('') : '<p class="note">プレイヤーはまだいません。</p>';
+      bind('[data-del]', b => {
+        const n = b.dataset.del;
+        MQ.ui.confirm(`「${n}」の${name}の記録（${what}）を消しますか？プレイヤーは残ります。`, () => {
+          MQ.records.removeFrom(D.store, n);
+          MQ.series.setSummary(n, gameId, null);
+          D.save();
+          onCleared(n);
+          render();
+        });
+      });
+    }
+    $('#clearBtn').onclick = () => MQ.ui.confirm(`${name}の記録（${what}）をすべて消しますか？プレイヤーは残ります。`, () => {
+      D.reset();
+      MQ.series.clearSummaries(gameId);
+      onCleared(null);
+      render();
+    });
+    return { render };
+  }
+
+  return { data, prefs, choices, tabs, rankTable, settings };
+})();
+</script>
+<script>
+// 演出（Canvas の重ね描き）：弾、火花、浮き上がる文字、揺れ、フラッシュ。設定「派手な演出」がオフなら控えめにする。
+// 演出は見た目だけ。ゲームの進行は演出の終わりを待たない
+window.MQ = window.MQ || {};
+MQ.fx = (() => {
+  const full = () => MQ.series.setting('fx');
+
+  // container（position: relative の要素）に重ねるレイヤーを作る
+  function attach(container) {
+    const cv = document.createElement('canvas');
+    cv.className = 'fxlayer';
+    container.appendChild(cv);
+    let ctx = null;
+    try { ctx = cv.getContext('2d'); } catch (e) { ctx = null; }
+    let items = [], raf = 0, last = 0, w = 0, h = 0;
+
+    function fit() {
+      const r = container.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+      if (r.width === w && r.height === h) return;
+      w = r.width; h = r.height;
+      cv.width = Math.max(1, Math.round(w * dpr)); cv.height = Math.max(1, Math.round(h * dpr));
+      if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    function loop(t) {
+      const dt = Math.min(50, last ? t - last : 16); last = t;
+      fit();
+      ctx.clearRect(0, 0, w, h);
+      items = items.filter(it => { it.age += dt; return it.draw(it, dt) !== false && it.age < it.life; });
+      raf = items.length ? requestAnimationFrame(loop) : 0;
+      if (!raf) { last = 0; ctx.clearRect(0, 0, w, h); }
+    }
+    function add(it) {
+      if (!ctx) return;
+      items.push({ age: 0, ...it });
+      if (!raf) raf = requestAnimationFrame(loop);
+    }
+
+    // 子要素の中心（container からの座標）
+    function center(el) {
+      const a = container.getBoundingClientRect(), b = el.getBoundingClientRect();
+      return { x: b.left - a.left + b.width / 2, y: b.top - a.top + b.height / 2 };
+    }
+    // 火花：x, y から n 個の粒が飛び散る
+    function burst(x, y, { color = '#fde047', n = 18, speed = 0.35, size = 3, life = 550 } = {}) {
+      const k = full() ? n : Math.ceil(n / 4);
+      for (let i = 0; i < k; i++) {
+        const a = Math.random() * Math.PI * 2, v = speed * (0.4 + Math.random() * 0.8);
+        add({ life: life * (0.6 + Math.random() * 0.4), x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 0.08, s: size * (0.6 + Math.random() * 0.8),
+          draw(p, dt) {
+            p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 0.0006 * dt;
+            ctx.globalAlpha = 1 - p.age / p.life;
+            ctx.fillStyle = color;
+            ctx.beginPath(); ctx.arc(p.x, p.y, p.s, 0, Math.PI * 2); ctx.fill();
+            ctx.globalAlpha = 1;
+          } });
+      }
+    }
+    // 浮き上がる文字（ダメージや得点）
+    function text(x, y, str, { color = '#fff', size = 26, life = 900 } = {}) {
+      add({ life, draw(p) {
+        const k = p.age / p.life, s = size * (k < 0.15 ? 0.7 + k * 3 : 1.15 - k * 0.15);
+        ctx.globalAlpha = Math.min(1, 2.2 - k * 2.2);
+        ctx.font = `900 ${s}px "BIZ UDPGothic", "Meiryo", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(15,23,42,.85)';
+        ctx.strokeText(str, x, y - k * 40);
+        ctx.fillStyle = color; ctx.fillText(str, x, y - k * 40);
+        ctx.globalAlpha = 1;
+      } });
+    }
+    // 弾：(x1, y1) から (x2, y2) へ。着いたら onHit。bounce なら はね返る
+    function shot(x1, y1, x2, y2, { color = '#67e8f9', size = 6, ms = 180, onHit = null, bounce = false } = {}) {
+      let hit = false;
+      const fire = () => { if (!hit) { hit = true; if (onHit) onHit(); } };
+      if (!ctx) { setTimeout(fire, ms); return; }
+      add({ life: ms + (bounce ? 320 : 0), trail: [], draw(p) {
+        let x, y;
+        if (p.age < ms) { const k = p.age / ms; x = x1 + (x2 - x1) * k; y = y1 + (y2 - y1) * k - Math.sin(k * Math.PI) * 18; }
+        else { fire(); if (!bounce) return false; const k = (p.age - ms) / 320; x = x2 + 60 * k; y = y2 - 70 * k + 90 * k * k; }
+        p.trail.push([x, y]); if (p.trail.length > (full() ? 10 : 3)) p.trail.shift();
+        p.trail.forEach(([tx, ty], i) => {
+          ctx.globalAlpha = (i + 1) / p.trail.length * 0.5;
+          ctx.fillStyle = color;
+          ctx.beginPath(); ctx.arc(tx, ty, size * (i + 1) / p.trail.length, 0, Math.PI * 2); ctx.fill();
+        });
+        ctx.globalAlpha = 1;
+        ctx.shadowColor = color; ctx.shadowBlur = full() ? 14 : 0;
+        ctx.fillStyle = '#fff';
+        ctx.beginPath(); ctx.arc(x, y, size * 0.7, 0, Math.PI * 2); ctx.fill();
+        ctx.shadowBlur = 0;
+      } });
+    }
+    // 画面の揺れ・フラッシュ（ひかえめのときは出さない）
+    function shake(cls = 'fx-shake') {
+      if (!full()) return;
+      container.classList.remove('fx-shake', 'fx-shake-big'); void container.offsetWidth; container.classList.add(cls);
+    }
+    function flash(color = 'rgba(255,255,255,.7)', life = 250) {
+      if (!full()) return;
+      add({ life, draw(p) { ctx.globalAlpha = 1 - p.age / p.life; ctx.fillStyle = color; ctx.fillRect(0, 0, w, h); ctx.globalAlpha = 1; } });
+    }
+    function clear() { items = []; }
+    return { center, burst, text, shot, shake, flash, clear };
+  }
+  return { attach, full };
+})();
+</script>
+<script>
+// シリーズのゲーム一覧（ランチャーの島）。ゲームを足したらここに登録する。gear はその島で育つ主人公の装備（hero.js）
+window.MQ = window.MQ || {};
+MQ.ISLANDS = [
+  { subject: '英語', gear: { emoji: '🪄', name: 'つえ' }, emoji: '🗽', color: '#60a5fa', games: [
+    { id: 'english_typing', name: 'えいたんタイピング', icon: '⌨️', desc: '音と意味から英単語・英文を思い出して打つ' },
+  ] },
+  { subject: '算数・数学', gear: { emoji: '⚔️', name: 'つるぎ' }, emoji: '📐', color: '#f97316', games: [
+    { id: 'math_defense', name: 'けいさんディフェンス', icon: '🏰', desc: 'せまってくる敵の計算を解いて、お城を守る' },
+  ] },
+  { subject: '国語', gear: { emoji: '🪖', name: 'かぶと' }, emoji: '📜', color: '#f43f5e', games: [
+    { id: 'japanese_kanji_typing', name: 'かんじよみタイピング', icon: '🥷', desc: '漢字を見て、読みをローマ字で打つ' },
+  ] },
+  { subject: '社会', gear: { emoji: '🛡️', name: 'たて' }, emoji: '🗾', color: '#22c55e', games: [
+    { id: 'social_map', name: '地図ナビ', icon: '🧭', desc: '世界と日本の地図で、国・都道府県や山・川・名所の場所を思い出す' },
+  ] },
+  { subject: '理科', gear: { emoji: '💍', name: 'ゆびわ' }, emoji: '🔬', color: '#a855f7', games: [
+    { id: 'science_dungeon', name: 'りかダンジョン', icon: '⚗️', desc: '回路・分子・月・地層・血液などのしくみを動かすパズルで、モンスターをたおす' },
+  ] },
+];
+// ほかのゲームに統合したゲーム。主人公と履歴の記録は統合先のものとして読む（hero.js・history.js）。dex は図鑑のID「段階:エリア」の間に入れる名前
+MQ.MERGED_GAMES = {
+  social_world_map: { to: 'social_map', dex: 'world' },
+  social_japan_map: { to: 'social_map', dex: 'japan' },
+};
+</script>
+<script>
+// プレイの履歴（全ゲーム共通）：最後まで遊んだ1回ごとの結果。地図のがんばりカレンダー・教科のまとめと、各ゲームの成長グラフのもとになる
+window.MQ = window.MQ || {};
+MQ.history = (() => {
+  const STORE = MQ.gameStore('history', 1, () => ({ players: {}, rankings: {} }));
+  const MERGED = MQ.MERGED_GAMES || {};
+  const MAX = 2000;   // 1人あたりの保存件数（古いものから消す）
+  const num = v => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  const ymd = t => MQ.util.ymd(new Date(t));
+
+  // 形のちがう行は捨て、統合したゲームの行は統合先のものとして読む。行は { t: 時刻, g: ゲームID, s: 学年段階, n: 正解の数, a: 正確さ%, p: スコア, m: 補足（グラフの説明） }
+  function rows(d, name) {
+    const list = d.players[name];
+    return Array.isArray(list) ? list.filter(r => r && num(r.t) > 0 && typeof r.g === 'string').map(r => (MERGED[r.g] ? { ...r, g: MERGED[r.g].to } : r)) : [];
+  }
+  const toRow = r => ({ t: num(r.t) || Date.now(), g: String(r.game), s: String(r.stage || ''), n: Math.max(0, Math.round(num(r.solved))),
+    a: Math.max(0, Math.min(100, Math.round(num(r.acc)))), p: Math.max(0, Math.round(num(r.score))), m: String(r.note || '') });
+
+  // 1回分を足す。r = { game, stage, solved, acc, score, note }
+  function add(name, r) {
+    if (!name || !r || !r.game) return;
+    const d = STORE.load(), cur = rows(d, name);
+    cur.push(toRow(r));
+    cur.sort((a, b) => a.t - b.t);
+    if (cur.length > MAX) cur.splice(0, cur.length - MAX);
+    d.players[name] = cur;
+    STORE.save(d);
+  }
+  const list = (name, game) => rows(STORE.load(), name).filter(r => !game || r.g === game);
+
+  // 日ごとのまとめ { 'YYYY-MM-DD': { plays, solved, games: { ゲームID: 回数 } } }
+  function days(name) {
+    const out = {};
+    list(name).forEach(r => {
+      const k = ymd(r.t), d = out[k] || (out[k] = { plays: 0, solved: 0, games: {} });
+      d.plays++; d.solved += r.n; d.games[r.g] = (d.games[r.g] || 0) + 1;
+    });
+    return out;
+  }
+  const streak = name => MQ.util.streak(days(name));
+
+  // ゲームごとのまとめ（list は list(name) を渡すと読み直さない）
+  function summary(name, game, all = list(name)) {
+    const rs = all.filter(r => r.g === game), recent = rs.slice(-10);
+    return { plays: rs.length, solved: rs.reduce((a, r) => a + r.n, 0), last: rs.length ? rs[rs.length - 1].t : 0,
+      acc: recent.length ? Math.round(recent.reduce((a, r) => a + r.a, 0) / recent.length) : null };
+  }
+
+  return { add, list, days, streak, summary, key: STORE.key };
+})();
+</script>
+<script>
+// シリーズ共通の主人公：各ゲームの実績で経験値・レベル・装備・ぼうけん図鑑・称号・見た目が育つ。
+// 見た目と記録だけを変え、ゲームの難しさや得点には影響させない。games.js（MQ.ISLANDS）と history.js の後に読み込む。
+// 遊んだ日（連続日数・今日のボーナス）はプレイの履歴（MQ.history）から数える
+window.MQ = window.MQ || {};
+MQ.hero = (() => {
+  const { esc } = MQ.util;
+  const STORE = MQ.gameStore('hero', 1, () => ({ players: {}, rankings: {}, catalog: {} }));
+  const num = v => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.floor(Number(v)) : 0);
+  const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+
+  // 学年段階ごとの経験値の倍率
+  const GRADE = { e56: 1, j: 1.2, j1: 1.2, j2: 1.35, j3: 1.5 };
+  const EXP = { solved: 6, clean: 4, conquered: 20, boss: 50, firstFind: 100, daily: 30 };
+  const GEAR_TIERS = [
+    { need: 1, name: '見習いの' }, { need: 300, name: 'はがねの' }, { need: 1500, name: 'ミスリルの' }, { need: 5000, name: '伝説の' },
+  ];
+  const RANKS = [{ lv: 1, name: '見習い' }, { lv: 5, name: '戦士' }, { lv: 10, name: '勇者' }, { lv: 20, name: '英雄' }, { lv: 30, name: '伝説の勇者' }];
+  const MAX_LV = 99;
+  const needFor = lv => 100 + 50 * (lv - 1);   // lv から lv+1 に上がるのに要る経験値
+
+  function levelOf(exp) {
+    let lv = 1, rest = exp;
+    while (lv < MAX_LV && rest >= needFor(lv)) { rest -= needFor(lv); lv++; }
+    return { lv, into: rest, need: lv < MAX_LV ? needFor(lv) : 0 };
+  }
+  const rankOf = lv => RANKS.filter(r => lv >= r.lv).pop();
+
+  // ゲームのある島と、その島の装備
+  const islands = () => MQ.ISLANDS.filter(is => is.games.length && is.gear);
+  const islandOf = gameId => MQ.ISLANDS.find(is => is.games.some(g => g.id === gameId));
+  const tierOf = exp => GEAR_TIERS.filter(t => exp >= t.need).length;   // 0 = まだない
+
+  // 統合したゲーム（games.js）の図鑑のキー「ゲームID|段階:エリア」を、統合先のキーに直す
+  const MERGED = MQ.MERGED_GAMES || {};
+  function dexKey(key) {
+    const [game, id = ''] = key.split('|'), m = MERGED[game], [stage, ...area] = id.split(':');
+    return m ? `${m.to}|${[stage, m.dex, ...area].join(':')}` : key;
+  }
+
+  // 1人分の記録を、足りない項目を補った形にする（統合したゲームの分は統合先にまとめる）
+  function clean(p) {
+    p = obj(p);
+    const games = {};
+    Object.entries(obj(p.games)).forEach(([id, v]) => {
+      const to = MERGED[id] ? MERGED[id].to : id, g = games[to] || { exp: 0, plays: 0 };
+      games[to] = { exp: g.exp + num(obj(v).exp), plays: g.plays + num(obj(v).plays) };
+    });
+    const dex = {};
+    Object.entries(obj(p.dex)).forEach(([k, v]) => { dex[dexKey(k)] = { n: Math.max(1, num(obj(v).n)), at: num(obj(v).at) }; });
+    const titles = {};
+    Object.entries(obj(p.titles)).forEach(([k, v]) => { titles[k] = num(v); });
+    const looks = {};
+    Object.entries(obj(p.looks)).forEach(([k, v]) => { looks[k] = num(v); });
+    const out = { games, dex, titles, looks, look: typeof p.look === 'string' ? p.look : 'runner' };
+    ['exp', 'solved', 'clean', 'conquered', 'bosses', 'plays'].forEach(k => { out[k] = num(p[k]); });
+    return out;
+  }
+  const catalogOf = d => {
+    const out = {};
+    Object.entries(obj(d.catalog)).forEach(([id, list]) => {
+      if (Array.isArray(list)) out[id] = list.filter(x => x && typeof x.id === 'string').map(x => ({ id: x.id, emoji: String(x.emoji || '❓'), name: String(x.name || x.id) }));
+    });
+    return out;
+  };
+
+  // 称号。ok(s) の s は state() の返す形
+  const TITLES = [
+    { id: 'first', e: '🌱', name: 'はじめの一歩', hint: '1回あそぶ', ok: s => s.plays >= 1 },
+    { id: 'islands', e: '🗺️', name: '島めぐり', hint: 'すべての島であそぶ', ok: s => s.gear.every(g => g.tier >= 1) },
+    { id: 'streak3', e: '🔥', name: '3日つづけた', hint: '3日つづけてあそぶ', ok: s => s.streak >= 3 },
+    { id: 'streak7', e: '📅', name: '1週間つづけた', hint: '7日つづけてあそぶ', ok: s => s.streak >= 7 },
+    { id: 'days30', e: '🗓️', name: '30日の冒険', hint: 'あそんだ日が30日になる', ok: s => s.dayCount >= 30 },
+    { id: 'weak10', e: '🎯', name: '苦手ハンター', hint: '苦手を10回こくふくする', ok: s => s.conquered >= 10 },
+    { id: 'weak50', e: '🏹', name: '苦手キラー', hint: '苦手を50回こくふくする', ok: s => s.conquered >= 50 },
+    { id: 'boss1', e: '👑', name: 'ボスをたおした', hint: 'ボスを1回たおす', ok: s => s.bosses >= 1 },
+    { id: 'boss20', e: '⚔️', name: 'ボスハンター', hint: 'ボスを20回たおす', ok: s => s.bosses >= 20 },
+    { id: 'solve500', e: '✏️', name: '500問ソルバー', hint: '500問 正解する', ok: s => s.solved >= 500 },
+    { id: 'solve3000', e: '🎓', name: '物知り博士', hint: '3000問 正解する', ok: s => s.solved >= 3000 },
+    { id: 'lv10', e: '🦸', name: '一人前の勇者', hint: 'レベル10になる', ok: s => s.lv >= 10 },
+    { id: 'lv30', e: '🌟', name: '伝説の勇者', hint: 'レベル30になる', ok: s => s.lv >= 30 },
+    { id: 'gear3', e: '🛡️', name: 'ミスリル装備', hint: 'すべての装備をミスリルにする', ok: s => s.gear.every(g => g.tier >= 3) },
+    { id: 'gear4', e: '💎', name: '伝説の装備', hint: 'すべての装備を伝説にする', ok: s => s.gear.every(g => g.tier >= 4) },
+    { id: 'dex', e: '📖', name: '図鑑コンプリート', hint: 'すべてのゲームの図鑑をうめる', ok: s => s.dexAll },
+  ];
+
+  // 見た目（キャラクター）。ok(s) をみたすと選べるようになる。face はえいたんタイピングで走る向き
+  const LOOKS = [
+    { id: 'runner', e: '🏃', name: 'ランナー', need: '最初から', ok: () => true },
+    { id: 'dog', e: '🐕', name: 'いぬ', need: 'レベル3になる', ok: s => s.lv >= 3 },
+    { id: 'cat', e: '🐈', name: 'ねこ', need: '称号を3つ集める', ok: s => s.titleCount >= 3 },
+    { id: 'bike', e: '🚴', name: '自転車', need: '3日つづけてあそぶ', ok: s => s.streak >= 3 },
+    { id: 'horse', e: '🐎', name: 'うま', need: 'レベル10になる', ok: s => s.lv >= 10 },
+    { id: 'dino', e: '🦖', name: 'きょうりゅう', need: 'ボスを10回たおす', ok: s => s.bosses >= 10 },
+    { id: 'rocket', e: '🚀', name: 'ロケット', need: 'すべての島であそぶ', ok: s => s.gear.every(g => g.tier >= 1), face: 'rotate(45deg)' },
+    { id: 'dragon', e: '🐉', name: 'ドラゴン', need: 'どれかの装備をミスリルにする', ok: s => s.gear.some(g => g.tier >= 3) },
+    { id: 'unicorn', e: '🦄', name: 'ユニコーン', need: 'ぼうけん図鑑を半分うめる', ok: s => s.dexTotal > 0 && s.dexGot * 2 >= s.dexTotal },
+  ];
+
+  // 画面に出すための今の状態
+  function state(name, d = STORE.load()) {
+    const p = clean(obj(d.players)[name]), lvl = levelOf(p.exp), catalog = catalogOf(d);
+    const gear = islands().map(is => {
+      const exp = is.games.reduce((a, g) => a + (p.games[g.id] ? p.games[g.id].exp : 0), 0), tier = tierOf(exp);
+      const next = GEAR_TIERS[tier];
+      return { subject: is.subject, color: is.color, emoji: is.gear.emoji, slot: is.gear.name, exp, tier,
+        name: tier ? GEAR_TIERS[tier - 1].name + is.gear.name : '', toNext: next ? next.need - exp : 0 };
+    });
+    const pages = islands().flatMap(is => is.games.map(g => {
+      const list = catalog[g.id] || null;
+      return { game: g, list, got: list ? list.filter(x => p.dex[`${g.id}|${x.id}`]).length : 0 };
+    }));
+    const days = MQ.history.days(name);
+    const s = { ...p, ...lvl, rank: rankOf(lvl.lv), gear, pages, streak: MQ.util.streak(days), dayCount: Object.keys(days).length,
+      dexAll: pages.length > 0 && pages.every(pg => pg.list && pg.list.length && pg.got === pg.list.length),
+      dexGot: pages.reduce((a, pg) => a + pg.got, 0), dexTotal: pages.reduce((a, pg) => a + (pg.list ? pg.list.length : 0), 0),
+      titleCount: Object.keys(p.titles).length };
+    s.titleList = TITLES.map(t => ({ ...t, got: !!p.titles[t.id] }));
+    // 一度選べるようになった見た目は、条件を外れても（連続日数など）選べるまま
+    s.lookList = LOOKS.map(l => ({ ...l, got: !!p.looks[l.id] || l.ok(s) }));
+    s.look = s.lookList.find(l => l.id === p.look && l.got) || LOOKS[0];
+    return s;
+  }
+
+  // ゲームが自分の図鑑のページ（ボスなど）を登録する。中身が同じなら書き込まない
+  function register(gameId, items) {
+    const list = (items || []).filter(x => x && x.id).map(x => ({ id: String(x.id), emoji: String(x.emoji || '❓'), name: String(x.name || x.id) }));
+    const d = STORE.load(), cat = obj(d.catalog);
+    Object.keys(MERGED).forEach(id => { delete cat[id]; });
+    if (JSON.stringify(cat[gameId]) === JSON.stringify(list)) return;
+    cat[gameId] = list;
+    d.catalog = cat;
+    STORE.save(d);
+  }
+
+  // 1回のプレイの結果を受け取り、獲得したものを返す。
+  // r = { game, stage, solved（正解の数）, clean（そのうち補助なし・1回目で正解）, conquered（苦手をこくふく）, boss（たおしたら true）, found: [図鑑のID…],
+  //       acc（正確さ%）, score, note（履歴のグラフの説明） }。プレイの履歴（MQ.history）にも1回分を足す
+  function report(name, r) {
+    if (!name || !MQ.series.has(name) || !r || !r.game) return null;
+    const d = STORE.load();
+    d.players = obj(d.players);
+    const p = clean(d.players[name]), before = state(name, d);
+    const mul = GRADE[r.stage] || 1;
+    const solved = num(r.solved), cleanN = Math.min(num(r.clean), solved), conquered = num(r.conquered), boss = !!r.boss;
+    const today = MQ.history.days(name)[MQ.util.today()], daily = !(today && today.solved > 0);
+    const known = new Set(((catalogOf(d)[r.game]) || []).map(x => x.id));
+    const found = [...new Set(r.found || [])].filter(id => known.has(id));
+    const fresh = found.filter(id => !p.dex[`${r.game}|${id}`]);
+    const parts = [];
+    const add = (label, v) => { v = Math.round(v); if (v > 0) parts.push([label, v]); };
+    add(`正解 ${solved}`, (solved * EXP.solved + cleanN * EXP.clean) * mul);
+    add(`苦手こくふく ${conquered}`, conquered * EXP.conquered * mul);
+    if (boss) add('ボスげきは', EXP.boss * mul);
+    if (fresh.length) add(`図鑑に新しく ${fresh.length}`, fresh.length * EXP.firstFind);
+    if (daily && (solved || boss)) add('今日のボーナス', EXP.daily);
+    const gained = parts.reduce((a, x) => a + x[1], 0);
+
+    p.exp += gained; p.solved += solved; p.clean += cleanN; p.conquered += conquered; p.bosses += boss ? 1 : 0; p.plays++;
+    MQ.history.add(name, { game: r.game, stage: r.stage, solved, acc: r.acc, score: r.score, note: r.note });
+    const gs = p.games[r.game] = p.games[r.game] || { exp: 0, plays: 0 };
+    gs.exp += gained; gs.plays++;
+    found.forEach(id => { const k = `${r.game}|${id}`; p.dex[k] = p.dex[k] ? { ...p.dex[k], n: p.dex[k].n + 1 } : { n: 1, at: Date.now() }; });
+    d.players[name] = p;
+    const after = state(name, d);
+    const newTitles = TITLES.filter(t => !p.titles[t.id] && t.ok(after));
+    newTitles.forEach(t => { p.titles[t.id] = Date.now(); });
+    const withTitles = state(name, d), newLooks = withTitles.lookList.filter(l => l.got && !p.looks[l.id] && !before.lookList.find(b => b.id === l.id).got);
+    withTitles.lookList.forEach(l => { if (l.got && !p.looks[l.id]) p.looks[l.id] = Date.now(); });
+    STORE.save(d);
+
+    const cat = catalogOf(d)[r.game] || [];
+    return {
+      name, exp: gained, parts, before: before.lv, after: after.lv, state: state(name, d),
+      gear: after.gear.filter((g, i) => g.tier > before.gear[i].tier),
+      found: fresh.map(id => cat.find(x => x.id === id)).filter(Boolean),
+      titles: newTitles, looks: newLooks,
+    };
+  }
+
+  // 見た目を選ぶ。選べない見た目なら false
+  function setLook(name, id) {
+    const d = STORE.load();
+    if (!obj(d.players)[name] || !state(name, d).lookList.some(l => l.id === id && l.got)) return false;
+    d.players[name] = { ...clean(d.players[name]), look: id };
+    return STORE.save(d);
+  }
+  const look = name => { try { return state(name).look; } catch (e) { return LOOKS[0]; } };
+
+  // 経験値のバー
+  const bar = s => `<div class="hero-xp" title="${s.need ? `つぎのレベルまで ${s.need - s.into}` : 'さいこうレベル'}"><i style="width:${s.need ? Math.round(s.into / s.need * 100) : 100}%"></i></div>`;
+  const gearChip = g => `<span class="hero-gear t${g.tier}" style="--c:${g.color}" title="${esc(g.tier ? g.name : `${g.subject}の島で手に入る${g.slot}`)}">${g.tier ? g.emoji : '・'}</span>`;
+
+  // 主人公の小さなカード（地図のプレイヤーの下に出す）
+  function cardHtml(name) {
+    const s = state(name);
+    return `<div class="hero-card"><span class="hero-ava">${s.look.e}</span><div class="hero-main">` +
+      `<b>${esc(name)}</b> <span class="hero-lv">Lv.${s.lv}</span> <span class="note">${esc(s.rank.name)}</span>${bar(s)}` +
+      `<div class="hero-gears">${s.gear.map(gearChip).join('')}</div></div></div>`;
+  }
+
+  // ゲームの結果画面に出す、今回の獲得
+  function gainHtml(r) {
+    if (!r) return '';
+    const s = r.state, lines = [];
+    if (r.after > r.before) lines.push(`<p class="hero-up">⬆️ レベルアップ！ Lv.${r.before} → Lv.${r.after}</p>`);
+    r.gear.forEach(g => lines.push(`<p>${g.emoji} 新しい装備「${esc(g.name)}」を手に入れた！</p>`));
+    r.found.forEach(x => lines.push(`<p>📖 ぼうけん図鑑に「${x.emoji} ${esc(x.name)}」</p>`));
+    r.titles.forEach(t => lines.push(`<p>🏅 称号「${t.e} ${esc(t.name)}」</p>`));
+    r.looks.forEach(l => lines.push(`<p>🎉 新しい見た目「${l.e} ${esc(l.name)}」が選べるようになった！（地図の「ぼうけんの記録」で選べます）</p>`));
+    return `<div class="hero-gain"><div class="hero-row"><span class="hero-ava">${s.look.e}</span><b>${esc(r.name)}</b>` +
+      `<span class="hero-lv">Lv.${s.lv}</span><span class="hero-exp">+${r.exp} EXP</span></div>${bar(s)}` +
+      `<p class="note">${r.parts.map(([l, v]) => `${esc(l)} +${v}`).join('・') || '正解すると経験値が入るよ'}</p>${lines.join('')}</div>`;
+  }
+
+  // report して結果画面用の HTML を返す。主人公の記録で失敗しても、ゲームの結果画面は止めない
+  function result(name, r) { try { return gainHtml(report(name, r)); } catch (e) { return ''; } }
+
+  return { state, register, report, result, setLook, look, cardHtml, gainHtml, levelOf, TITLES, GEAR_TIERS, EXP, key: STORE.key };
+})();
+</script>
+<script>
+// ゲームの「きろく」画面（全ゲーム共通の見た目）：まとめ・学習の記録・成長グラフ・苦手の一覧。
+// 遊んだ日のカレンダーは地図の「きろく」にある。history.js の後に読み込む
+window.MQ = window.MQ || {};
+MQ.recordView = (() => {
+  const { esc } = MQ.util;
+  const fmtMD = t => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()}`; };
+
+  function niceMax(v) {
+    if (v <= 0) return 100;
+    const step = Math.pow(10, Math.floor(Math.log10(v)));
+    return Math.ceil(v / step) * step;
+  }
+
+  // 折れ線グラフ。rows = [{ t, y, … }]、opt = { color, max, label, tip(row) }
+  function lineChart(el, rows, opt) {
+    if (!rows.length) { el.innerHTML = '<p class="note">まだ記録がありません。</p>'; return; }
+    const W = 860, H = 210, L = 48, R = 16, T = 14, B = 30, n = rows.length;
+    const x = i => n === 1 ? (L + W - R) / 2 : L + i * (W - L - R) / (n - 1);
+    const top = opt.max || niceMax(Math.max(...rows.map(r => r.y)));
+    const y = v => T + (H - T - B) * (1 - v / top);
+    let g = '';
+    for (let k = 0; k <= 4; k++) {
+      const v = top * k / 4;
+      g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#e2e8f0" stroke-width="1"/>` +
+        `<text x="${L - 8}" y="${y(v) + 4}" text-anchor="end" font-size="12" fill="#64748b">${Math.round(v)}</text>`;
+    }
+    g += `<text x="${x(0)}" y="${H - 8}" text-anchor="${n === 1 ? 'middle' : 'start'}" font-size="12" fill="#64748b">${fmtMD(rows[0].t)}</text>`;
+    if (n > 1) g += `<text x="${x(n - 1)}" y="${H - 8}" text-anchor="end" font-size="12" fill="#64748b">${fmtMD(rows[n - 1].t)}</text>`;
+    g += `<polyline points="${rows.map((r, i) => `${x(i)},${y(r.y)}`).join(' ')}" fill="none" stroke="${opt.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    rows.forEach((r, i) => {
+      g += `<circle cx="${x(i)}" cy="${y(r.y)}" r="4" fill="${opt.color}" stroke="#fff" stroke-width="2"/>` +
+        `<circle class="hit" data-i="${i}" cx="${x(i)}" cy="${y(r.y)}" r="14" fill="transparent"/>`;
+    });
+    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(opt.label)}">${g}</svg><div class="tip hidden"></div>`;
+    const tip = el.querySelector('.tip'), svg = el.querySelector('svg');
+    el.querySelectorAll('.hit').forEach(c => {
+      c.onmouseenter = () => {
+        const r = rows[c.dataset.i], sc = svg.clientWidth / W;
+        tip.innerHTML = opt.tip(r);
+        tip.style.left = (x(+c.dataset.i) * sc) + 'px';
+        tip.style.top = (y(r.y) * sc) + 'px';
+        tip.classList.remove('hidden');
+      };
+      c.onmouseleave = () => tip.classList.add('hidden');
+    });
+  }
+
+  // el に「きろく」を描く。o = { name, game, stages: [{ id, name }], stage（最初に開く段階）, learnTitle, learn: [{ label, got, total }],
+  //   weakTitle, weak(段階ID) → [{ q, a, n }], say(苦手の行)（あれば 🔊 ボタンを出す） }
+  function render(el, o) {
+    if (!o.name) { el.innerHTML = '<p class="lead">まずタイトル画面でプレイヤーをとうろくしてね。</p>'; return; }
+    const sum = MQ.history.summary(o.name, o.game);
+    const last = sum.last ? new Date(sum.last) : null;
+    const tiles = [
+      ['遊んだ回数', `${sum.plays}回`], ['正解した数', `${sum.solved.toLocaleString()}`],
+      ['最近10回の正確さ', sum.acc === null ? '-' : `${sum.acc}%`], ['最後に遊んだ日', last ? `${last.getMonth() + 1}/${last.getDate()}` : '-'],
+    ];
+    const learn = (o.learn || []).map(l => `<div class="learnrow"><b>${esc(l.label)}</b><div class="learnbar"><i style="width:${l.total ? Math.round(l.got / l.total * 100) : 0}%"></i></div>` +
+      `<span>${l.got} / ${l.total}</span></div>`).join('');
+    el.innerHTML = `<p class="lead">${esc(o.name)} のきろく　<span class="note">遊んだ日のカレンダーは、地図の「📅 きろく」で見られます。</span></p>` +
+      `<div class="tiles">${tiles.map(([k, v]) => `<div class="tile"><span>${k}</span><b>${v}</b></div>`).join('')}</div>` +
+      (learn ? `<div class="cols"><div><h2>${esc(o.learnTitle || '学習の記録')}</h2><div class="learn">${learn}</div></div>` : '<div>') +
+      '<div><h2>成長グラフ</h2><div class="tabs rv-tabs"></div><h3>スコア</h3><div class="chart rv-score"></div><h3>正確さ（%）</h3><div class="chart rv-acc"></div>' +
+      '<p class="note">その段階で最後まで遊んだ、最近の30回分です。点に乗せるとくわしく見られます。</p>' +
+      `<h2>${esc(o.weakTitle || '苦手')}</h2><ul class="missed rv-weak"></ul></div></div>`;
+    let stage = o.stages.some(s => s.id === o.stage) ? o.stage : (o.stages[0] || {}).id;
+    const all = MQ.history.list(o.name, o.game);
+    const draw = () => {
+      const tabs = el.querySelector('.rv-tabs');
+      tabs.innerHTML = o.stages.map(s => `<button class="tab${s.id === stage ? ' sel' : ''}" data-id="${esc(s.id)}">${esc(s.name)}</button>`).join('');
+      tabs.querySelectorAll('.tab').forEach(b => { b.onclick = () => { stage = b.dataset.id; draw(); }; });
+      const rows = all.filter(r => r.s === stage).slice(-30);
+      const tip = (r, main) => `${fmtMD(r.t)}${r.m ? '　' + esc(r.m) : ''}<br>${main}`;
+      lineChart(el.querySelector('.rv-score'), rows.map(r => ({ ...r, y: r.p })), { color: '#2563eb', label: 'スコアの推移', tip: r => tip(r, `スコア <b>${r.p}</b>・正解 ${r.n}`) });
+      lineChart(el.querySelector('.rv-acc'), rows.map(r => ({ ...r, y: r.a })), { color: '#16a34a', max: 100, label: '正確さの推移', tip: r => tip(r, `正確さ <b>${r.a}%</b>`) });
+      let weak = [];
+      try { weak = (o.weak ? o.weak(stage) : []).slice(0, 15); } catch (e) { weak = []; }
+      const ul = el.querySelector('.rv-weak');
+      ul.innerHTML = weak.length
+        ? weak.map((w, i) => `<li>${o.say ? `<button class="say" data-i="${i}">🔊</button>` : ''}<span class="q">${esc(w.q)}</span><span class="a">${esc(w.a || '')}</span><span class="note">ミス ${w.n}回分</span></li>`).join('')
+        : '<li class="note">この段階の苦手はありません。</li>';
+      if (o.say) ul.querySelectorAll('.say').forEach(b => { b.onclick = () => o.say(weak[b.dataset.i]); });
+    };
+    draw();
+  }
+
+  return { render, lineChart };
+})();
+</script>
+<script>
+// 問題データ：1行 = 英語|日本語|絵文字（絵文字は省略可）。英語を「/」で区切ると別解（最初が見本）
+// 「# 〜文」の見出し以降は文、「## 」はテーマ・単元（7問以上）。検査は tests/test_english_data.py
+window.GAME_DATA = window.GAME_DATA || {};
+window.GAME_DATA.e56 = `
+# 小5・6　単語
+## 動物
+dog|いぬ|🐶
+cat|ねこ|🐱
+bird|とり|🐦
+fish|さかな|🐟
+rabbit|うさぎ|🐰
+bear|くま|🐻
+lion|ライオン|🦁
+monkey|さる|🐵
+pig|ぶた|🐷
+cow|うし|🐮
+horse|うま|🐴
+sheep|ひつじ|🐑
+mouse|ねずみ|🐭
+tiger|とら|🐯
+panda|パンダ|🐼
+elephant|ぞう|🐘
+frog|かえる|🐸
+duck|あひる|🦆
+fox|きつね|🦊
+bee|はち|🐝
+ant|あり|🐜
+snake|へび|🐍
+koala|コアラ|🐨
+penguin|ペンギン|🐧
+giraffe|キリン|🦒
+zebra|シマウマ|🦓
+gorilla|ゴリラ|🦍
+whale|クジラ|🐳
+dolphin|イルカ|🐬
+shark|サメ|🦈
+turtle|カメ|🐢
+owl|フクロウ|🦉
+chicken|にわとり・とり肉|🐔
+butterfly|ちょう|🦋
+spider|クモ（虫）|🕷️
+octopus|タコ|🐙
+crab|カニ|🦀
+wolf|オオカミ|🐺
+deer|シカ|🦌
+squirrel|リス|🐿️
+kangaroo|カンガルー|🦘
+camel|ラクダ|🐪
+dragon|ドラゴン・竜|🐉
+## 果物
+apple|りんご|🍎
+banana|バナナ|🍌
+orange|オレンジ|🍊
+grape|ぶどう|🍇
+lemon|レモン|🍋
+peach|もも|🍑
+melon|メロン|🍈
+strawberry|いちご|🍓
+cherry|さくらんぼ|🍒
+pineapple|パイナップル|🍍
+watermelon|すいか|🍉
+## 野菜
+tomato|トマト|🍅
+potato|じゃがいも|🥔
+carrot|にんじん|🥕
+corn|とうもろこし|🌽
+onion|たまねぎ|🧅
+cabbage|キャベツ|🥬
+mushroom|きのこ|🍄
+cucumber|きゅうり|🥒
+green pepper|ピーマン|🫑
+pumpkin|かぼちゃ|🎃
+## 食べ物・飲み物
+egg|たまご|🥚
+bread|パン|🍞
+rice|ごはん・米|🍚
+milk|ぎゅうにゅう|🥛
+cheese|チーズ|🧀
+butter|バター|🧈
+meat|肉|🍖
+beef|牛肉|🥩
+pork|豚肉
+salad|サラダ|🥗
+soup|スープ|🥣
+pizza|ピザ|🍕
+hamburger|ハンバーガー|🍔
+hot dog|ホットドッグ|🌭
+spaghetti|スパゲッティ|🍝
+curry and rice|カレーライス|🍛
+sandwich|サンドイッチ|🥪
+French fries|フライドポテト|🍟
+noodles|めん類|🍜
+rice ball|おにぎり|🍙
+cake|ケーキ|🍰
+cookie|クッキー|🍪
+candy|キャンディー|🍬
+chocolate|チョコレート|🍫
+ice cream|アイスクリーム|🍦
+donut|ドーナツ|🍩
+pie|パイ|🥧
+pudding|プリン|🍮
+juice|ジュース|🧃
+water|水|💧
+tea|お茶・紅茶|🍵
+coffee|コーヒー|☕
+soda|ソーダ・炭酸飲料|🥤
+salt|塩|🧂
+sugar|砂糖
+breakfast|朝食
+lunch|昼食
+dinner|夕食
+food|食べ物
+curry|カレー
+## 色
+red|赤|🔴
+blue|青|🔵
+green|緑|🟢
+yellow|黄色|🟡
+black|黒|⚫
+white|白|⚪
+purple|むらさき|🟣
+brown|茶色|🟤
+pink|ピンク
+gray|灰色
+gold|金色
+## 数
+zero|0（ゼロ）|0️⃣
+one|1（いち）|1️⃣
+two|2（に）|2️⃣
+three|3（さん）|3️⃣
+four|4（よん）|4️⃣
+five|5（ご）|5️⃣
+six|6（ろく）|6️⃣
+seven|7（なな）|7️⃣
+eight|8（はち）|8️⃣
+nine|9（きゅう）|9️⃣
+ten|10（じゅう）|🔟
+eleven|11（じゅういち）
+twelve|12（じゅうに）
+thirteen|13（じゅうさん）
+fourteen|14（じゅうよん）
+fifteen|15（じゅうご）
+sixteen|16（じゅうろく）
+seventeen|17（じゅうなな）
+eighteen|18（じゅうはち）
+nineteen|19（じゅうきゅう）
+twenty|20（にじゅう）
+thirty|30（さんじゅう）
+forty|40（よんじゅう）
+fifty|50（ごじゅう）
+sixty|60（ろくじゅう）
+seventy|70（ななじゅう）
+eighty|80（はちじゅう）
+ninety|90（きゅうじゅう）
+hundred|100（ひゃく）|💯
+thousand|1000（せん）
+## 順番
+first|1番目
+second|2番目・秒
+third|3番目
+fourth|4番目
+fifth|5番目
+sixth|6番目
+seventh|7番目
+eighth|8番目
+ninth|9番目
+tenth|10番目
+## 曜日
+Sunday|日曜日
+Monday|月曜日
+Tuesday|火曜日
+Wednesday|水曜日
+Thursday|木曜日
+Friday|金曜日
+Saturday|土曜日
+## 月
+January|1月
+February|2月
+March|3月
+April|4月
+May|5月
+June|6月
+July|7月
+August|8月
+September|9月
+October|10月
+November|11月
+December|12月
+## 季節・天気
+spring|春|🌸
+summer|夏|🌻
+fall/autumn|秋|🍂
+winter|冬|⛄
+sunny|晴れた|☀️
+cloudy|くもった|☁️
+rainy|雨ふりの|🌧️
+snowy|雪の降る|🌨️
+windy|風の強い|🌬️
+hot|暑い・熱い|🥵
+cold|寒い・冷たい|🥶
+warm|あたたかい
+cool|すずしい・かっこいい|😎
+## 自然
+sun|太陽|🌞
+moon|月（空の）|🌙
+star|星|⭐
+rain|雨|☔
+snow|雪|❄️
+sky|空|🌤️
+cloud|雲|🌥️
+wind|風|🍃
+tree|木|🌳
+flower|花|🌷
+sea|海|🌊
+mountain|山|⛰️
+river|川|🏞️
+lake|湖
+beach|浜辺|🏖️
+island|島|🏝️
+forest|森|🌲
+rainbow|にじ|🌈
+earth|地球|🌏
+world|世界|🌐
+## 体
+head|頭
+face|顔
+eye|目|👁️
+ear|耳|👂
+nose|鼻|👃
+mouth|口|👄
+hand|手|✋
+arm|うで|💪
+leg|あし（足全体）|🦵
+foot|足（足首から先）|🦶
+finger|指
+hair|かみの毛
+tooth|歯|🦷
+shoulder|かた
+knee|ひざ
+stomach|おなか・胃
+## 家族・人
+family|家族
+father|父
+mother|母
+brother|兄・弟
+sister|姉・妹
+grandfather|祖父
+grandmother|祖母
+uncle|おじ
+aunt|おば
+cousin|いとこ
+baby|赤ちゃん|👶
+boy|男の子|👦
+girl|女の子|👧
+man|男の人|👨
+woman|女の人|👩
+friend|友だち
+teacher|先生|🧑‍🏫
+student|生徒・学生
+child|子ども
+children|子どもたち
+people|人々
+## 学校
+school|学校|🏫
+class|クラス・授業
+classroom|教室
+library|図書館|📚
+gym|体育館
+music room|音楽室
+science room|理科室
+playground|校庭
+desk|つくえ
+chair|いす|🪑
+blackboard|黒板
+notebook|ノート|📓
+textbook|教科書
+pencil|えんぴつ|✏️
+pen|ペン|🖊️
+eraser|消しゴム
+ruler|じょうぎ|📏
+scissors|はさみ|✂️
+glue|のり
+pencil case|筆箱
+bag|かばん|🎒
+calendar|カレンダー|📅
+clock|時計（置き時計）|🕰️
+map|地図|🗺️
+homework|宿題
+test|テスト
+## 教科
+subject|教科
+Japanese|国語・日本語
+English|英語
+math|算数・数学|📐
+science|理科|🔬
+social studies|社会（教科）
+music|音楽|🎵
+arts and crafts|図画工作|🎨
+P.E.|体育
+home economics|家庭科
+calligraphy|書写・習字
+## スポーツ
+soccer|サッカー|⚽
+baseball|野球|⚾
+basketball|バスケットボール|🏀
+volleyball|バレーボール|🏐
+tennis|テニス|🎾
+table tennis|卓球|🏓
+badminton|バドミントン|🏸
+swimming|水泳|🏊
+skiing|スキー|⛷️
+skating|スケート|⛸️
+dodgeball|ドッジボール
+rugby|ラグビー|🏉
+judo|柔道|🥋
+kendo|剣道
+## 音楽・趣味
+piano|ピアノ|🎹
+guitar|ギター|🎸
+violin|バイオリン|🎻
+drum|たいこ・ドラム|🥁
+recorder|リコーダー
+trumpet|トランペット|🎺
+song|歌
+game|ゲーム・試合|🎮
+comic|漫画
+movie|映画|🎬
+TV|テレビ|📺
+picture|絵・写真|🖼️
+camera|カメラ|📷
+## 家・持ち物
+house|家（建物）|🏠
+home|家・家庭
+room|部屋
+kitchen|台所
+bathroom|浴室・トイレ|🛁
+bedroom|寝室
+living room|居間
+garden|庭
+door|ドア|🚪
+window|窓|🪟
+bed|ベッド|🛏️
+table|テーブル
+sofa|ソファ|🛋️
+cup|カップ
+glass|コップ・ガラス
+dish|皿・料理
+spoon|スプーン|🥄
+fork|フォーク|🍴
+knife|ナイフ|🔪
+chopsticks|はし（食事の）|🥢
+box|箱|📦
+key|かぎ|🔑
+phone|電話|📱
+computer|コンピュータ|💻
+umbrella|かさ|☂️
+cap|（つばのある）ぼうし|🧢
+hat|（ふちのある）ぼうし|👒
+shoes|くつ|👟
+shirt|シャツ|👕
+sweater|セーター
+jacket|上着|🧥
+dress|ワンピース・ドレス|👗
+pants|ズボン|👖
+socks|くつ下|🧦
+gloves|手ぶくろ|🧤
+watch|うで時計・じっと見る|⌚
+glasses|めがね|👓
+ball|ボール
+teddy bear|くまのぬいぐるみ|🧸
+doll|人形
+toy|おもちゃ
+robot|ロボット|🤖
+present|プレゼント|🎁
+letter|手紙・文字|✉️
+money|お金|💰
+ticket|切符・チケット|🎫
+flag|旗|🚩
+book|本|📕
+coat|コート|🧥
+basket|かご|🧺
+toilet|トイレ（便器）|🚽
+## 乗り物
+bike|自転車|🚲
+car|車|🚗
+bus|バス|🚌
+train|電車|🚃
+taxi|タクシー|🚕
+ship|船|🚢
+plane|飛行機|✈️
+rocket|ロケット|🚀
+boat|ボート|⛵
+truck|トラック|🚚
+unicycle|一輪車
+## 町・施設
+town|町
+city|都市・市
+station|駅|🚉
+park|公園|🌳
+zoo|動物園|🦒
+aquarium|水族館|🐠
+museum|博物館・美術館|🏛️
+hospital|病院|🏥
+restaurant|レストラン|🍽️
+supermarket|スーパーマーケット|🛒
+convenience store|コンビニ
+department store|デパート
+bookstore|本屋
+flower shop|花屋|💐
+bakery|パン屋|🥐
+post office|郵便局|📮
+police station|警察署|🚓
+fire station|消防署|🚒
+bank|銀行|🏦
+hotel|ホテル|🏨
+castle|城|🏯
+temple|寺
+shrine|神社|⛩️
+stadium|スタジアム|🏟️
+amusement park|遊園地|🎡
+swimming pool|プール
+farm|農場|🚜
+bridge|橋|🌉
+street|通り
+road|道路
+corner|角
+store|店
+shop|店（小さな店）|🏪
+market|市場
+## 道案内・位置
+right|右・正しい
+left|左
+straight|まっすぐに
+on|〜の上に
+in|〜の中に
+under|〜の下に
+by|〜のそばに
+near|〜の近くに
+next to|〜のとなりに
+north|北
+south|南
+east|東
+west|西
+## 職業
+doctor|医者|🧑‍⚕️
+nurse|看護師
+chef|シェフ・料理人|🧑‍🍳
+farmer|農家の人|🧑‍🌾
+pilot|パイロット|🧑‍✈️
+singer|歌手|🎤
+artist|芸術家・画家|🧑‍🎨
+police officer|警察官|👮
+firefighter|消防士|🧑‍🚒
+baker|パン職人
+florist|花屋さん（人）
+vet|獣医
+dentist|歯医者
+astronaut|宇宙飛行士|🧑‍🚀
+scientist|科学者|🧑‍🔬
+zookeeper|動物園の飼育員
+comedian|お笑い芸人
+cartoonist|漫画家
+programmer|プログラマー|🧑‍💻
+soccer player|サッカー選手
+baseball player|野球選手
+bus driver|バスの運転手
+flight attendant|客室乗務員
+carpenter|大工
+writer|作家
+## 気持ち・様子
+happy|幸せな・うれしい|😄
+sad|悲しい|😢
+angry|おこった|😠
+tired|つかれた|😫
+sleepy|ねむい|😪
+hungry|おなかがすいた
+thirsty|のどがかわいた
+fine|元気な・よい
+good|よい
+great|すばらしい
+bad|悪い
+big|大きい
+small|小さい
+long|長い
+short|短い
+tall|背が高い
+new|新しい
+old|古い・年をとった
+young|若い
+cute|かわいい
+kind|親切な・やさしい
+nice|すてきな
+fun|楽しいこと
+funny|おかしい・おもしろい
+interesting|興味深い・おもしろい
+exciting|わくわくさせる
+beautiful|美しい
+pretty|かわいらしい・きれいな
+delicious|とてもおいしい
+famous|有名な
+popular|人気のある
+strong|強い
+fast|速い・速く
+slow|おそい
+easy|かんたんな
+difficult|むずかしい
+busy|いそがしい
+free|ひまな・自由な
+brave|勇かんな
+friendly|親しみやすい
+gentle|おだやかな
+active|活発な
+smart|かしこい
+favorite|いちばん好きな
+## 動作
+play|遊ぶ・（スポーツを）する
+study|勉強する
+read|読む
+write|書く
+speak|話す
+talk|話す・しゃべる
+listen|聞く
+eat|食べる
+drink|飲む
+run|走る
+walk|歩く
+swim|泳ぐ
+jump|とぶ・はねる
+sing|歌う
+dance|おどる
+cook|料理する
+make|作る
+help|手伝う・助ける
+see|見える・会う
+look|見る
+go|行く
+come|来る
+like|好きだ
+love|大好きだ
+want|ほしい
+have|持っている
+get|手に入れる
+buy|買う
+use|使う
+wash|洗う
+clean|そうじする
+open|開ける
+close|閉める
+sit|すわる
+stand|立つ
+sleep|ねむる
+get up|起きる
+go to bed|ねる
+ride|乗る
+fly|飛ぶ
+draw|（線で）描く
+enjoy|楽しむ
+visit|訪れる
+start|始める
+finish|終える
+stop|止まる・止める
+teach|教える
+learn|学ぶ
+practice|練習する
+try|やってみる
+catch|つかまえる
+throw|投げる
+kick|ける
+climb|登る
+take|取る・連れていく
+give|あたえる
+show|見せる
+find|見つける
+say|言う
+tell|伝える・話す
+call|呼ぶ・電話する
+wait|待つ
+smile|ほほえむ
+cry|泣く
+laugh|笑う
+## 時・回数
+time|時間
+morning|朝
+afternoon|午後
+evening|夕方
+night|夜
+today|今日
+tomorrow|明日
+yesterday|昨日
+day|日
+week|週
+month|月（こよみの）
+year|年
+always|いつも
+usually|ふつうは
+often|よく・しばしば
+sometimes|ときどき
+never|決して〜ない
+every day|毎日
+## 疑問詞
+what|何
+who|だれ
+when|いつ・〜するとき
+where|どこ
+why|なぜ
+how|どのように
+which|どちら
+whose|だれの
+## 国
+Japan|日本|🗾
+America|アメリカ
+Canada|カナダ
+China|中国
+Korea|韓国
+India|インド
+Australia|オーストラリア
+France|フランス
+Italy|イタリア
+Germany|ドイツ
+Brazil|ブラジル
+Spain|スペイン
+Egypt|エジプト
+Kenya|ケニア
+the U.K.|イギリス
+## 行事
+birthday|誕生日|🎂
+Christmas|クリスマス|🎄
+New Year's Day|元日|🎍
+Halloween|ハロウィン|👻
+festival|祭り|🏮
+summer vacation|夏休み
+school trip|修学旅行
+sports day|運動会
+field trip|遠足
+graduation ceremony|卒業式
+fireworks|花火|🎆
+Children's Day|こどもの日|🎏
+party|パーティー|🎉
+# 小5・6　表現・文
+## あいさつ
+Hello.|こんにちは。
+Goodbye.|さようなら。
+Good morning.|おはよう。
+Good afternoon.|こんにちは。（午後のあいさつ）
+Good night.|おやすみなさい。
+See you.|またね。
+Thank you.|ありがとう。
+Thank you very much.|どうもありがとう。
+You're welcome./You are welcome.|どういたしまして。
+Excuse me.|すみません。（呼びかけ）
+I'm sorry./I am sorry.|ごめんなさい。
+Nice to meet you.|はじめまして。
+How are you?|元気ですか？
+I'm fine, thank you./I am fine, thank you.|元気です、ありがとう。
+## 自己紹介
+What's your name?/What is your name?|あなたの名前は何ですか？
+My name is Ken.|わたしの名前はケンです。
+How do you spell your name?|あなたの名前はどうつづりますか？
+When is your birthday?|あなたの誕生日はいつですか？
+My birthday is May 5th.|わたしの誕生日は5月5日です。
+I'm eleven years old./I am eleven years old.|わたしは11歳です。
+I live in Tokyo.|わたしは東京に住んでいます。
+I have two brothers.|わたしには兄弟が2人います。
+My birthday is in July.|わたしの誕生日は7月です。
+## 好きなもの
+What do you like?|あなたは何が好きですか？
+I like soccer.|わたしはサッカーが好きです。
+Do you like cats?|あなたはねこが好きですか？
+Yes, I do.|はい、好きです。（Do you 〜? への答え）
+No, I don't./No, I do not.|いいえ、好きではありません。（Do you 〜? への答え）
+What sport do you like?|あなたは何のスポーツが好きですか？
+What color do you like?|あなたは何色が好きですか？
+I like blue.|わたしは青が好きです。
+What food do you like?|あなたは何の食べ物が好きですか？
+What do you want?|あなたは何がほしいですか？
+I want a new bike.|わたしは新しい自転車がほしいです。
+## 買い物・注文
+What would you like?|何になさいますか？
+I'd like pizza./I would like pizza.|ピザをください。
+How much is it?|それはいくらですか？
+It's 300 yen./It is 300 yen.|それは300円です。
+What would you like to drink?|何を飲みたいですか？（注文のとき）
+I'd like orange juice./I would like orange juice.|オレンジジュースをください。
+How about this one?|こちらはどうですか？
+That's 700 yen./That is 700 yen.|700円です。
+## 道案内
+Where is the station?|駅はどこですか？
+Go straight.|まっすぐ行ってください。
+Turn right at the corner.|その角を右に曲がってください。
+It's on your left./It is on your left.|それはあなたの左側にあります。
+Turn left at the second corner.|2つめの角を左に曲がってください。
+Go straight for two blocks.|2区画まっすぐ行ってください。
+It's next to the post office./It is next to the post office.|それは郵便局のとなりにあります。
+You can see it on your right.|それは右側に見えます。
+## できること
+I can swim.|わたしは泳げます。
+Can you play the piano?|あなたはピアノがひけますか？
+Yes, I can.|はい、できます。（Can you 〜? への答え）
+I can't cook./I cannot cook.|わたしは料理ができません。
+He can run fast.|彼は速く走れます。
+She can sing well.|彼女は上手に歌えます。
+Can you ride a unicycle?|あなたは一輪車に乗れますか？
+No, I can't./No, I cannot.|いいえ、できません。（Can you 〜? への答え）
+## 人の紹介
+She is my sister./She's my sister.|彼女はわたしの姉（妹）です。
+He is kind./He's kind.|彼は親切です。
+This is my friend Taro.|こちらはわたしの友だちのタロウです。
+Who is this?|こちらはだれですか？
+He is my brother./He's my brother.|彼はわたしの兄（弟）です。
+She is good at tennis./She's good at tennis.|彼女はテニスが得意です。
+Who is your hero?|あなたのあこがれの人はだれですか？
+My hero is my grandmother.|わたしのあこがれの人は祖母です。
+He can play the guitar well.|彼は上手にギターをひけます。
+## 時刻・日課
+What time is it?|何時ですか？
+It's seven./It is seven.|7時です。
+What time do you get up?|あなたは何時に起きますか？
+I get up at six.|わたしは6時に起きます。
+I usually go to bed at ten.|わたしはふだん10時にねます。
+I always eat breakfast.|わたしはいつも朝食を食べます。
+I sometimes help my mother.|わたしはときどき母を手伝います。
+## 行きたい国・将来の夢
+Where do you want to go?|あなたはどこに行きたいですか？
+I want to go to Italy.|わたしはイタリアに行きたいです。
+What do you want to be?|あなたは何になりたいですか？
+I want to be a teacher.|わたしは先生になりたいです。
+I want to see the pyramids.|わたしはピラミッドを見たいです。
+I want to go to Australia to see koalas.|わたしはコアラを見にオーストラリアに行きたいです。
+I want to be a doctor.|わたしは医者になりたいです。
+I want to help sick people.|わたしは病気の人を助けたいです。
+## 思い出（過去のこと）
+I went to the beach.|わたしは浜辺に行きました。
+I enjoyed swimming.|わたしは水泳を楽しみました。
+It was fun.|それは楽しかったです。
+I saw many fish.|わたしはたくさんの魚を見ました。
+I ate shaved ice.|わたしはかき氷を食べました。
+My summer vacation was great.|わたしの夏休みはすばらしかったです。
+What is your best memory?/What's your best memory?|あなたのいちばんの思い出は何ですか？
+My best memory is our school trip.|わたしのいちばんの思い出は修学旅行です。
+## 中学校でしたいこと
+What club do you want to join?|あなたは何部に入りたいですか？
+I want to join the tennis team.|わたしはテニス部に入りたいです。
+I'm good at drawing./I am good at drawing.|わたしは絵を描くのが得意です。
+What do you want to do in junior high school?|あなたは中学校で何をしたいですか？
+I want to study English hard.|わたしは英語を一生けんめい勉強したいです。
+I want to make many friends.|わたしはたくさん友だちを作りたいです。
+I want to enjoy the school festival.|わたしは文化祭を楽しみたいです。
+I want to join the brass band.|わたしは吹奏楽部に入りたいです。
+## 教室・会話の表現
+I'm from Japan./I am from Japan.|わたしは日本の出身です。
+Let's play soccer.|サッカーをしよう。
+Let's go to the park.|公園に行こう。
+Look at this.|これを見て。
+Stand up.|立ってください。
+Sit down.|すわってください。
+Open your textbook.|教科書を開いてください。
+Please close the door./Close the door, please.|ドアを閉めてください。
+Please help me./Help me, please.|わたしを手伝ってください。
+Here you are.|はい、どうぞ。
+That's nice./That is nice.|それはいいですね。
+Me, too.|わたしもです。
+I see.|なるほど。
+Sounds good.|いいですね。
+`;
+</script>
+<script>
+// 問題データ：1行 = 英語|日本語|絵文字（絵文字は省略可）。英語を「/」で区切ると別解（最初が見本）
+// 「# 〜文」の見出し以降は文、「## 」はテーマ・単元（7問以上）。検査は tests/test_english_data.py
+window.GAME_DATA = window.GAME_DATA || {};
+window.GAME_DATA.j1 = `
+# 中1　単語
+## 名詞
+member|メンバー・一員
+team|チーム
+club|部・クラブ
+captain|キャプテン
+classmate|同級生
+neighbor|近所の人
+guest|客
+fan|ファン
+player|選手
+leader|リーダー
+parent|親
+husband|夫
+wife|妻
+son|息子
+daughter|娘
+animal|動物
+plant|植物
+event|行事・できごと
+contest|コンテスト
+lesson|授業・けいこ
+question|質問
+idea|考え・アイデア
+project|計画・課題
+speech|スピーチ
+presentation|発表
+report|報告・レポート
+word|単語・ことば
+sentence|文
+dictionary|辞書
+email|電子メール
+message|メッセージ
+website|ウェブサイト
+internet|インターネット
+country|国
+village|村
+area|地域
+place|場所
+building|建物
+tower|塔・タワー
+church|教会
+airport|空港
+factory|工場
+office|事務所・会社
+center|中心・センター
+hour|1時間
+minute|分
+weekend|週末
+holiday|休日
+vacation|休暇
+noon|正午
+tonight|今夜
+vegetable|野菜
+fruit|果物
+dessert|デザート
+snack|おやつ
+menu|メニュー
+bowl|おわん・どんぶり
+bottle|びん・ボトル
+piece|1切れ・1つ
+clothes|衣服
+color|色
+shape|形
+size|大きさ・サイズ
+photo|写真
+poster|ポスター
+guide|案内・ガイド
+weather|天気
+season|季節
+field|野原・分野
+fire|火
+ice|氷
+air|空気
+land|陸地・土地
+ocean|大洋・海
+wood|木材
+stone|石
+rock|岩
+life|生活・生命
+thing|もの・こと
+person|人
+name|名前
+address|住所
+age|年齢
+bath|入浴・ふろ
+gift|おくりもの
+hobby|趣味
+job|仕事
+meal|食事
+newspaper|新聞
+note|メモ
+page|ページ
+rest|休けい
+smartphone|スマートフォン
+sport|スポーツ
+trip|旅行
+uniform|制服
+video|動画
+view|ながめ・景色
+visitor|訪問者
+wall|かべ
+yard|（家の）庭
+yen|円
+meter|メートル
+kilometer|キロメートル
+hometown|ふるさと
+sign|標識・合図
+million|100万
+anime|アニメ
+band|バンド
+bench|ベンチ
+cafeteria|食堂
+card|カード
+chorus|合唱
+coach|コーチ
+costume|衣装
+course|進路・コース
+drama|劇・ドラマ
+grade|学年・成績
+hall|ホール・会館
+hint|ヒント
+hole|穴
+instrument|楽器
+kid|子ども
+line|線・列
+list|リスト・一覧
+magazine|雑誌
+match|試合
+mirror|鏡
+model|模型・モデル
+moment|瞬間
+number|数・番号
+partner|パートナー
+path|小道
+performance|演技・演奏
+pool|プール
+pot|なべ
+prize|賞
+puzzle|パズル
+radio|ラジオ
+sale|特売
+sand|砂
+score|得点
+seat|座席
+shower|シャワー
+sightseeing|観光
+skirt|スカート
+stage|舞台
+stamp|切手・スタンプ
+step|一歩・段階
+sunset|夕日
+sweets|お菓子
+tent|テント
+top|頂上・一番上
+towel|タオル
+tool|道具
+wallet|さいふ
+art club|美術部
+brass band|吹奏楽部
+school festival|文化祭
+chorus contest|合唱コンクール
+entrance ceremony|入学式
+club activity|部活動
+cleaning time|そうじの時間
+junior high school|中学校
+high school|高校
+elementary school|小学校
+nickname|あだ名
+bookshelf|本棚
+bicycle|自転車
+airplane|飛行機
+motorcycle|オートバイ
+ground|地面・グラウンド
+capital|首都
+machine|機械
+mail|郵便
+front|前・正面
+apartment|アパート・マンション
+department store|デパート
+## 動詞
+answer|答え・答える
+plan|計画・計画する
+become|〜になる
+begin|始まる・始める
+bring|持ってくる
+build|建てる
+carry|運ぶ
+change|変える・変わる
+choose|選ぶ
+collect|集める
+cut|切る
+do|する
+enter|入る
+feel|感じる
+grow|育つ・育てる
+hear|聞こえる
+hold|持つ・開く（会を）
+hope|望む
+join|参加する
+keep|保つ
+know|知っている
+leave|去る・出発する
+live|住む
+lose|失う・負ける
+meet|会う
+move|動く・引っ越す
+need|必要とする
+paint|（絵の具で）描く・ぬる
+pick|つむ・選ぶ
+put|置く
+send|送る
+share|分け合う
+sell|売る
+spend|過ごす・使う（お金を）
+stay|滞在する
+think|思う・考える
+wear|着ている
+win|勝つ
+work|働く・仕事
+worry|心配する
+ask|たずねる
+check|確かめる
+cross|横切る
+drive|運転する
+bake|（パンなどを）焼く
+count|数える
+fight|戦う
+fix|修理する
+guess|推測する
+hit|打つ
+hurt|痛む・傷つける
+knock|ノックする
+mix|混ぜる
+pay|はらう
+pull|引く
+push|おす
+repeat|くり返す
+ring|鳴る
+shake|ふる
+shout|さけぶ
+smell|においがする
+taste|味がする
+feed|えさをやる
+hang|かける・つるす
+hide|かくれる・かくす
+pray|いのる
+reply|返事をする
+cheer|応援する
+celebrate|祝う
+perform|演じる・演奏する
+relax|くつろぐ
+exercise|運動する・運動
+sweep|（ほうきで）はく
+shine|輝く
+blow|（風が）ふく
+brush|（ブラシで）みがく
+clap|手をたたく
+decorate|かざる
+fry|油で揚げる・いためる
+jog|ジョギングする
+lead|導く
+lift|持ち上げる
+roll|転がる
+ski|スキーをする
+spell|つづる
+surf|サーフィンをする
+boil|ゆでる・わかす
+chat|おしゃべりする
+copy|写す・コピーする
+hike|ハイキングする
+hug|だきしめる
+nod|うなずく
+pour|注ぐ
+pack|荷造りする
+post|投稿する
+slice|うすく切る
+stir|かき混ぜる
+tie|結ぶ
+wave|手をふる
+whisper|ささやく
+act|演じる・行動する
+bow|おじぎする
+lock|かぎをかける
+sail|航海する
+shoot|シュートする・うつ
+sort|分類する
+spin|回る・回す
+wipe|ふく（布で）
+camp|キャンプをする
+## 形容詞・副詞
+light|光・明るい・軽い
+ago|〜前に
+later|あとで
+soon|すぐに
+early|早く・早い
+late|おそく・おそい
+also|〜もまた
+too|〜も・〜すぎる
+very|とても（1語）
+really|本当に
+well|上手に・よく
+together|いっしょに
+again|ふたたび・また
+now|今
+then|そのとき・それから
+only|ただ〜だけ
+little|小さい・少し
+large|大きい
+high|高い
+low|低い
+far|遠い・遠くに
+wrong|まちがった
+true|本当の
+same|同じ
+other|ほかの
+each|それぞれの
+every|毎〜・どの〜も
+all|すべての
+some|いくつかの
+any|いくらかの（疑問文で）
+many|たくさんの（数えられる）
+much|たくさんの（数えられない）
+full|いっぱいの
+sick|病気の
+dirty|きたない
+quiet|静かな
+noisy|うるさい
+careful|注意深い
+sure|確信して・もちろん
+ready|準備ができて
+wonderful|すばらしい
+amazing|おどろくべき
+special|特別な
+own|自分自身の
+bright|明るい
+dark|暗い
+deep|深い
+fresh|新鮮な
+sweet|あまい
+hard|かたい・一生けんめいに
+soft|やわらかい
+round|丸い
+lucky|運のよい
+lonely|さびしい
+shy|はずかしがりの
+honest|正直な
+cheerful|明るい・元気な
+quick|すばやい
+alone|ひとりで
+outside|外で・外に
+inside|中で・中に
+upstairs|上の階へ
+downstairs|下の階へ
+back|もとへ・うしろ
+away|はなれて・遠くへ
+out|外へ
+up|上へ
+down|下へ
+over|〜の上に・終わって
+last|この前の・最後の
+next|次の
+awesome|すごい
+broken|こわれた
+calm|落ち着いた
+closed|閉まっている
+colorful|色あざやかな
+daily|毎日の
+dear|親愛なる
+elder|年上の
+final|最後の
+golden|金色の
+lazy|なまけた
+loud|（声が）大きい
+salty|しょっぱい
+scary|こわい
+sour|すっぱい
+spicy|からい
+bitter|にがい
+tiny|とても小さい
+upset|動揺した
+weak|弱い
+still|まだ・それでも
+## 代名詞・前置詞・接続詞など
+I|わたしは
+my|わたしの
+me|わたしを・わたしに
+mine|わたしのもの
+you|あなた（たち）は・あなた（たち）を
+your|あなた（たち）の
+yours|あなた（たち）のもの
+he|彼は
+his|彼の・彼のもの
+him|彼を・彼に
+she|彼女は
+her|彼女の・彼女を
+hers|彼女のもの
+it|それは・それを
+its|その
+we|わたしたちは
+our|わたしたちの
+us|わたしたちを・わたしたちに
+ours|わたしたちのもの
+they|彼らは・それらは
+their|彼らの
+them|彼らを・それらを
+theirs|彼らのもの
+this|これ・この
+that|あれ・あの
+these|これら（の）
+those|あれら（の）
+here|ここに
+there|そこに
+everyone|みんな
+someone|だれか
+something|何か
+anything|何か（疑問文で）
+nothing|何も〜ない
+about|〜について・約
+from|〜から
+to|〜へ
+with|〜といっしょに
+for|〜のために
+at|〜で（地点）・〜に（時刻）
+of|〜の
+into|〜の中へ
+o'clock|〜時（ちょうど）
+a.m.|午前
+p.m.|午後（時刻）
+below|〜の下に
+above|〜の上に
+beside|〜のそばに
+toward|〜の方へ
+off|（スイッチが）切れて・はなれて
+yes|はい
+no|いいえ
+please|どうぞ・〜してください
+another|もう1つの・別の
+anyone|（疑問文で）だれか・だれでも
+such|そのような
+## 熟語・表現
+host family|ホストファミリー
+shopping mall|ショッピングモール
+look for|〜をさがす
+look at|〜を見る
+listen to|〜を聞く
+wait for|〜を待つ
+take a picture|写真をとる
+get to|〜に着く
+come back|もどる（こちらへ）
+go shopping|買い物に行く
+have fun|楽しむ
+be good at|〜が得意だ
+a lot of|たくさんの
+how many|いくつの
+how much|いくら・どのくらい
+how long|どのくらい長く
+what time|何時
+wake up|目を覚ます
+get on|（乗り物に）乗る
+get off|（乗り物から）降りる
+go out|外出する
+go home|帰宅する（帰っていく）
+go back|もどる（あちらへ）
+come home|帰宅する（帰ってくる）
+take a bath|入浴する
+take a walk|散歩する
+have a good time|楽しい時を過ごす
+have lunch|昼食をとる
+at home|家で
+every morning|毎朝
+every Sunday|毎週日曜日
+last night|昨夜
+last week|先週
+last year|去年
+next week|来週
+this morning|今朝
+a cup of|カップ1杯の
+a glass of|コップ1杯の
+a piece of|1切れの・1枚の
+a pair of|1組の
+a lot|大いに・たくさん
+for a long time|長い間
+in the morning|午前中に・朝に
+on the weekend|週末に
+over there|あそこに
+right now|今すぐ
+so much|とても・たいへん（2語）
+talk about|〜について話す
+think about|〜について考える
+be from|〜の出身である
+be late for|〜に遅れる
+play catch|キャッチボールをする
+make friends|友だちになる
+make a speech|スピーチをする
+do my best|全力をつくす
+brush my teeth|歯をみがく
+wash the dishes|皿を洗う
+clean my room|部屋をそうじする
+walk my dog|犬を散歩させる
+# 中1　文
+## be動詞
+I am a student./I'm a student.|わたしは生徒です。
+I am from Osaka./I'm from Osaka.|わたしは大阪の出身です。
+Are you a soccer fan?|あなたはサッカーファンですか？
+Yes, I am.|はい、そうです。（Are you 〜? への答え）
+I'm not good at cooking./I am not good at cooking.|わたしは料理が得意ではありません。
+This is my school.|これはわたしの学校です。
+That is a library./That's a library.|あれは図書館です。
+Is this your pen?|これはあなたのペンですか？
+No, it isn't./No, it is not./No, it's not.|いいえ、ちがいます。（Is this 〜? への答え）
+These are my friends.|こちらはわたしの友だちです。（複数）
+## 一般動詞
+I play the guitar every day.|わたしは毎日ギターをひきます。
+I don't like natto./I do not like natto.|わたしは納豆が好きではありません。
+Do you have any pets?|あなたはペットを飼っていますか？
+I have a dog and two cats.|わたしは犬を1ぴきとねこを2ひき飼っています。
+How many books do you have?|あなたは何冊の本を持っていますか？
+We study math on Monday.|わたしたちは月曜日に数学を勉強します。
+Do you know that boy?|あなたはあの男の子を知っていますか？
+They live in a small town.|彼らは小さな町に住んでいます。
+## 3人称単数（3単現）
+He plays tennis after school.|彼は放課後テニスをします。
+She likes music very much.|彼女は音楽がとても好きです。
+My father works at a hospital.|父は病院で働いています。
+Does your brother speak English?|あなたのお兄さんは英語を話しますか？
+No, he doesn't./No, he does not.|いいえ、話しません。（Does he 〜? への答え）
+Ken doesn't eat breakfast./Ken does not eat breakfast.|ケンは朝食を食べません。
+My sister has a cute dog.|わたしの姉はかわいい犬を飼っています。
+Where does your uncle live?|あなたのおじさんはどこに住んでいますか？
+## 疑問詞
+What do you do on Sundays?|あなたは日曜日に何をしますか？
+Where do you live?|あなたはどこに住んでいますか？
+When do you practice the piano?|あなたはいつピアノを練習しますか？
+Who is that girl?|あの女の子はだれですか？
+Whose bag is this?|これはだれのかばんですか？
+Which do you want, this one or that one?|これとあれ、どちらがほしいですか？
+How do you go to school?|あなたはどうやって学校へ行きますか？
+I go to school by bike.|わたしは自転車で学校へ行きます。
+What time do you go to bed?|あなたは何時にねますか？
+How old are you?|あなたは何歳ですか？
+I'm thirteen years old./I am thirteen years old.|わたしは13歳です。
+How tall is that tower?|あの塔はどのくらいの高さですか？
+## can
+Can you speak Japanese?|あなたは日本語を話せますか？
+Can I use your pen?|あなたのペンを使ってもいいですか？
+Can you help me?|手伝ってくれますか？
+I can play the violin a little.|わたしは少しバイオリンがひけます。
+My brother can't swim./My brother cannot swim.|わたしの弟は泳げません。
+What can you see from the window?|窓から何が見えますか？
+Can you come to my house tomorrow?|明日わたしの家に来られますか？
+Ken can cook curry very well.|ケンはとても上手にカレーを作れます。
+## 命令文・Let's
+Please be quiet./Be quiet, please.|静かにしてください。
+Don't run in the classroom./Do not run in the classroom.|教室で走ってはいけません。
+Let's eat lunch together.|いっしょに昼食を食べよう。
+Be careful.|気をつけて。
+Wash your hands before lunch.|昼食の前に手を洗いなさい。
+Don't be late for school./Do not be late for school.|学校におくれないで。
+Let's go shopping after school.|放課後買い物に行こう。
+Please speak more slowly./Speak more slowly, please.|もっとゆっくり話してください。
+## 現在進行形
+I am studying English now./I'm studying English now.|わたしは今、英語を勉強しています。
+What are you doing?|あなたは何をしているのですか？
+I'm watching TV./I am watching TV.|わたしはテレビを見ています。
+She is playing the piano in her room./She's playing the piano in her room.|彼女は自分の部屋でピアノをひいています。
+Are they swimming in the river?|彼らは川で泳いでいますか？
+My brother is sleeping now.|わたしの弟は今ねています。
+Is it raining outside?|外は雨が降っていますか？
+We are waiting for the bus./We're waiting for the bus.|わたしたちはバスを待っています。
+## 過去形
+I visited Kyoto last summer.|わたしは去年の夏、京都を訪れました。
+I played soccer yesterday.|わたしは昨日サッカーをしました。
+We had a good time.|わたしたちは楽しい時を過ごしました。
+I went to the zoo with my family.|わたしは家族と動物園に行きました。
+I saw a big elephant.|わたしは大きなゾウを見ました。
+Did you finish your homework?|あなたは宿題を終えましたか？
+Yes, I did.|はい、終えました。（Did you 〜? への答え）
+I didn't watch TV last night./I did not watch TV last night.|わたしは昨夜テレビを見ませんでした。
+What did you do last weekend?|あなたは先週末に何をしましたか？
+It was very hot yesterday.|昨日はとても暑かったです。
+I was tired after the game.|わたしは試合のあとつかれていました。
+Were you at home last night?|あなたは昨夜家にいましたか？
+## 過去進行形
+I was reading a book then.|わたしはそのとき本を読んでいました。
+What were you doing at eight?|あなたは8時に何をしていましたか？
+They were playing basketball in the gym.|彼らは体育館でバスケットボールをしていました。
+It was snowing this morning.|今朝は雪が降っていました。
+Were you sleeping at ten?|あなたは10時にねていましたか？
+My father was washing the car.|父は車を洗っていました。
+We were talking about the game.|わたしたちは試合について話していました。
+She wasn't watching TV./She was not watching TV.|彼女はテレビを見ていませんでした。
+## いろいろな文
+I want to go to Okinawa.|わたしは沖縄に行きたいです。
+I want to be a pilot.|わたしはパイロットになりたいです。
+Tom has a lot of friends.|トムにはたくさんの友だちがいます。
+My sister goes to high school.|わたしの姉は高校に通っています。
+Who made this cake?|だれがこのケーキを作ったのですか？
+My mother did.|わたしの母です。（Who made 〜? への答え）
+Where did you buy that cap?|あなたはそのぼうしをどこで買いましたか？
+I bought it at the mall.|わたしはそれをショッピングモールで買いました。
+How was your trip?|旅行はどうでしたか？
+It was great.|すばらしかったです。
+Thank you for your letter.|お手紙ありがとう。
+What a beautiful day!|なんてすばらしい日なんだ！
+How about you?|あなたはどうですか？
+What sport does he like?|彼は何のスポーツが好きですか？
+She doesn't have a smartphone./She does not have a smartphone.|彼女はスマートフォンを持っていません。
+I know her very well.|わたしは彼女をとてもよく知っています。
+We are in the same class./We're in the same class.|わたしたちは同じクラスです。
+`;
+</script>
+<script>
+// 問題データ：1行 = 英語|日本語|絵文字（絵文字は省略可）。英語を「/」で区切ると別解（最初が見本）
+// 「# 〜文」の見出し以降は文、「## 」はテーマ・単元（7問以上）。検査は tests/test_english_data.py
+window.GAME_DATA = window.GAME_DATA || {};
+window.GAME_DATA.j2 = `
+# 中2　単語
+## 名詞
+future|未来・将来
+past|過去
+dream|夢
+goal|目標・ゴール
+chance|機会
+information|情報
+culture|文化
+history|歴史
+tradition|伝統
+nature|自然
+environment|環境
+problem|問題
+reason|理由
+example|例
+way|方法・道
+part|部分・役
+side|側
+end|終わり
+middle|真ん中
+half|半分
+group|グループ・集団
+rule|規則
+power|力
+energy|エネルギー
+health|健康
+body|体
+heart|心・心臓
+mind|心・精神
+voice|声
+news|ニュース・知らせ
+story|物語・話
+novel|小説
+actor|俳優
+volunteer|ボランティア
+foreigner|外国人
+language|言語・ことば
+communication|コミュニケーション
+medicine|薬
+accident|事故
+trouble|困ったこと
+mistake|まちがい
+difference|ちがい
+temperature|温度
+plastic|プラスチック
+paper|紙
+pet|ペット
+art|芸術
+activity|活動
+adult|大人
+business|仕事・商売
+century|世紀
+character|登場人物・性格
+choice|選択
+college|大学
+company|会社
+concert|コンサート
+conversation|会話
+crowd|群衆
+death|死
+decision|決定
+discussion|話し合い
+education|教育
+engineer|技術者
+entrance|入口
+exit|出口
+fact|事実
+flight|飛行・（飛行機の）便
+floor|床・階
+friendship|友情
+hero|英雄・ヒーロー
+journey|旅
+kindness|親切
+king|王
+queen|女王
+prince|王子
+princess|王女
+law|法律
+matter|問題・事がら
+meaning|意味
+meeting|会議
+memory|思い出・記憶
+musician|音楽家
+pain|痛み
+painting|絵画
+pair|1組
+passenger|乗客
+period|期間・時代
+poem|詩
+president|大統領・社長
+price|値段
+product|製品
+program|番組・計画
+race|競走
+scene|場面
+secret|秘密
+soldier|兵士
+souvenir|おみやげ
+speaker|話し手
+square|広場・四角
+staff|スタッフ
+statue|像
+subway|地下鉄
+talent|才能
+title|題名
+topic|話題
+tour|旅行・ツアー
+tourist|観光客
+trash|ごみ
+type|型・種類
+wing|つばさ
+winner|勝者
+action|行動
+beginner|初心者
+bottom|底
+brain|脳
+breath|息
+clerk|店員
+coin|硬貨
+cost|費用
+couple|夫婦・2つ
+customer|（店の）客
+danger|危険
+date|日付
+diary|日記
+direction|方向
+distance|距離
+enemy|敵
+exam|試験
+fear|恐怖
+fever|熱（病気の）
+gate|門
+god|神
+grass|草
+harvest|収穫
+height|高さ
+hill|丘
+host|主催者・主人役
+illness|病気
+item|品目
+joke|冗談
+lady|婦人
+luck|運
+mark|印
+master|名人
+metal|金属
+nation|国家・国民
+neck|首
+noise|物音・さわがしい音
+owner|持ち主
+palace|宮殿
+pattern|模様
+pleasure|喜び
+pocket|ポケット
+point|点・要点
+police|警察
+position|位置
+rainforest|熱帯雨林
+recipe|レシピ
+record|記録
+root|根
+rope|ロープ
+seed|種
+shadow|影
+shell|貝がら
+shock|衝撃
+silence|沈黙
+skin|皮膚
+soil|土
+speed|速さ
+stair|階段（の1段）
+storm|嵐
+strength|力・強さ
+suit|スーツ
+surface|表面
+tear|涙
+truth|真実
+tunnel|トンネル
+weight|重さ
+worker|労働者
+youth|青春・若者
+feeling|気持ち・感情
+level|水準・レベル
+medal|メダル
+form|形・（書きこむ）用紙
+data|データ
+graph|グラフ
+bone|骨
+board|板・掲示板
+degree|（温度などの）度
+oil|油・石油
+## 動詞
+experience|経験・経験する
+arrive|到着する
+forget|忘れる
+remember|覚えている・思い出す
+understand|理解する
+explain|説明する
+decide|決める
+believe|信じる
+agree|賛成する
+borrow|借りる
+lend|貸す
+return|返す・もどる
+invite|招待する
+introduce|紹介する
+receive|受け取る
+prepare|準備する
+protect|守る
+save|救う・節約する
+solve|解決する
+improve|よくする・向上させる
+increase|増える・増やす
+reduce|減らす
+recycle|リサイクルする
+cause|引き起こす・原因
+happen|起こる
+hurry|急ぐ
+imagine|想像する
+marry|結婚する
+notice|気づく
+order|注文する・命令
+pass|手渡す・合格する
+raise|上げる・育てる
+reach|着く・届く
+sound|〜に聞こえる・音
+spread|広がる・広げる
+surprise|おどろかせる
+touch|さわる
+travel|旅行する
+turn|曲がる・回す
+wish|願う
+add|加える
+appear|現れる
+attend|出席する
+beat|打ち負かす
+bite|かむ
+break|こわす
+burn|燃える・燃やす
+care|気にかける
+complete|完成させる
+cover|おおう
+damage|損害をあたえる・損害
+deliver|配達する
+describe|説明する・えがく
+die|死ぬ
+dig|掘る
+divide|分ける
+drop|落とす
+fill|満たす
+follow|ついていく・従う
+hate|ひどくきらう
+hunt|狩る
+lie|横たわる・うそをつく
+miss|乗りおくれる・恋しく思う
+offer|申し出る
+prefer|〜のほうを好む
+print|印刷する
+promise|約束する
+rise|上がる・のぼる
+search|さがす
+seem|〜のように思われる
+serve|（食事を）出す
+set|置く・設定する
+suffer|苦しむ
+welcome|歓迎する
+bend|曲げる
+chase|追いかける
+connect|つなぐ
+contact|連絡する
+cure|治す
+dislike|きらう
+doubt|疑う
+earn|かせぐ
+escape|逃げる・脱出する
+examine|調べる
+float|うかぶ
+fold|折りたたむ
+freeze|凍る
+greet|あいさつする
+kill|殺す
+let|〜させる
+melt|とける
+pretend|〜のふりをする
+recover|回復する
+rent|（有料で）借りる
+repair|修理する
+retire|引退する
+scream|悲鳴をあげる
+shut|閉める
+sink|しずむ
+slide|すべる
+steal|盗む
+stretch|のばす
+swing|ゆれる・ふる
+thank|感謝する
+warn|警告する
+weigh|重さが〜ある
+attack|攻撃する
+control|管理する・支配する
+## 形容詞・副詞
+important|大切な
+necessary|必要な
+possible|可能な
+impossible|不可能な
+different|ちがった・異なる
+dangerous|危険な
+safe|安全な
+useful|役に立つ・便利な
+international|国際的な
+foreign|外国の
+traditional|伝統的な
+natural|自然の
+surprised|おどろいた
+excited|わくわくした
+interested|興味をもった
+worried|心配した
+nervous|緊張した
+glad|うれしい
+sorry|すまなく思う・残念な
+afraid|こわがって
+proud|誇りに思って
+healthy|健康な
+rich|金持ちの・豊かな
+poor|貧しい・かわいそうな
+heavy|重い
+expensive|高価な
+cheap|安い
+clear|はっきりした・晴れた
+simple|単純な
+real|本当の
+whole|全体の
+enough|十分な
+several|いくつかの
+few|ほとんどない（数えられる）
+both|両方の
+either|どちらか
+most|最も・ほとんどの
+better|よりよい・より上手に
+best|最もよい・最も上手に
+worse|より悪い
+worst|最も悪い
+more|もっと多くの
+less|より少ない
+maybe|たぶん
+probably|おそらく
+perhaps|もしかすると
+someday|いつか
+abroad|外国へ・外国で
+able|〜できる
+absent|欠席の
+alive|生きている（The fish is 〜.）
+boring|退屈な
+bored|退屈した
+crowded|こみ合った
+dead|死んでいる
+empty|空の
+excellent|すばらしい・優秀な
+fantastic|すばらしい
+helpful|助けになる・役に立つ（h〜）
+main|主な
+narrow|せまい
+wide|広い
+perfect|完全な
+sharp|するどい
+similar|似ている
+strange|奇妙な
+thick|厚い
+thin|うすい・やせた
+usual|いつもの
+wet|ぬれた
+dry|かわいた
+wild|野生の
+wooden|木製の
+once|一度・かつて
+twice|2度
+anyway|とにかく
+everywhere|どこでも
+somewhere|どこかに
+else|ほかに
+ahead|前方に
+forever|永遠に
+nearly|ほとんど
+quickly|すばやく
+slowly|ゆっくりと
+carefully|注意深く
+easily|簡単に
+clearly|はっきりと
+happily|幸せに
+kindly|親切に
+luckily|幸運にも
+sadly|悲しそうに
+exactly|正確に
+certainly|確かに・もちろん
+asleep|眠っている
+attractive|魅力的な
+awake|目が覚めている
+careless|不注意な
+central|中央の
+correct|正しい
+cruel|残酷な
+distant|遠い
+double|2倍の
+elderly|年配の
+entire|全部の・まるごとの
+exact|正確な
+false|誤った
+fit|健康な・ぴったりの
+flat|平らな
+fluent|流ちょうな
+former|以前の
+frozen|凍った
+generous|気前のよい
+giant|巨大な
+grateful|感謝している
+humid|湿気の多い
+ill|病気の
+latest|最新の
+likely|ありそうな
+living|生きている（〜 things）
+lovely|すてきな
+missing|行方不明の
+musical|音楽の
+mysterious|不思議な
+nearby|近くの
+painful|痛い
+pale|青白い
+patient|がまん強い
+pleased|喜んで
+powerful|強力な
+rapid|急速な
+scared|こわがった
+selfish|わがままな
+silent|静かな
+single|ただ1つの
+smooth|なめらかな
+steep|（坂が）急な
+successful|成功した
+unhappy|不幸な
+anytime|いつでも
+badly|ひどく
+freely|自由に
+highly|大いに
+lately|最近（1語）
+quietly|静かに
+safely|安全に
+simply|単に
+somehow|どういうわけか
+surely|確かに
+truly|本当に
+## 代名詞・前置詞・接続詞など
+than|〜よりも
+as|〜と同じくらい・〜として
+must|〜しなければならない（1語）
+should|〜すべきだ
+may|〜してもよい・〜かもしれない
+will|〜するだろう
+shall|（Shall I/we 〜?で）〜しましょうか
+could|〜できた・〜していただけますか
+would|〜だろう・〜したい（would like）
+because|なぜなら〜だから
+if|もし〜なら
+while|〜する間に
+until|〜までずっと
+before|〜の前に
+after|〜のあとに
+so|だから・とても
+but|しかし
+or|または
+around|〜のまわりに
+through|〜を通りぬけて
+during|〜の間（期間）
+without|〜なしで
+among|（3つ以上）の間で
+between|（2つ）の間に
+along|〜に沿って
+across|〜を横切って
+against|〜に反対して
+behind|〜のうしろに
+nobody|だれも〜ない
+everything|すべてのこと
+neither|どちらも〜ない
+## 熟語・表現
+kind of|一種の・ちょっと
+throw away|捨てる
+pick up|拾う
+grow up|成長する
+look like|〜のように見える
+take care of|〜の世話をする（3語）
+be able to|〜することができる
+have to|〜しなければならない（2語）
+be born|生まれる
+in front of|〜の前に（場所）
+rice field|田んぼ
+three times|3回
+of course|もちろん
+for example|たとえば
+at first|最初は
+at last|ついに
+by the way|ところで
+in fact|実は
+after school|放課後
+all over the world|世界中で
+one day|ある日
+these days|このごろ（2語）
+a few|少しの（数えられる）
+a little|少しの・少し
+at that time|そのとき
+be afraid of|〜をこわがる
+be different from|〜とちがう
+be famous for|〜で有名である
+be full of|〜でいっぱいである
+be glad to|〜してうれしい
+be interested in|〜に興味がある
+be proud of|〜を誇りに思う
+be ready for|〜の準備ができている
+be sure to|必ず〜する
+be surprised at|〜におどろく
+come true|実現する
+decide to|〜することに決める
+don't have to|〜する必要はない
+each of|〜のそれぞれ
+find out|見つけ出す
+get angry|おこる
+give up|あきらめる
+go on|続ける
+hear from|〜から便りがある
+hope to|〜することを望む
+in the future|将来
+keep in touch|連絡を取り合う
+laugh at|〜を笑う
+look after|〜の世話をする（2語）
+make a mistake|まちがえる
+more than|〜より多く
+one of|〜の1つ
+put on|身につける
+take off|ぬぐ・離陸する
+run away|走って逃げる
+slow down|速度を落とす
+stay with|〜の家に泊まる
+take part in|〜に参加する
+turn on|（電気などを）つける
+turn off|（電気などを）消す
+try on|試着する
+write to|〜に手紙を書く
+all day|一日中
+a long time ago|昔
+at the same time|同時に
+for the first time|初めて
+in the end|結局
+on the other hand|一方で
+right away|すぐに
+such as|〜のような
+# 中2　文
+## 未来（will・be going to）
+I will visit my grandmother next Sunday./I'll visit my grandmother next Sunday.|わたしは次の日曜日に祖母を訪ねるつもりです。
+It will be sunny tomorrow.|明日は晴れるでしょう。
+Will you come to the party?|あなたはパーティーに来ますか？
+I'm going to study in America./I am going to study in America.|わたしはアメリカで勉強するつもりです。
+What are you going to do this weekend?|あなたは今週末に何をするつもりですか？
+It's going to rain this afternoon./It is going to rain this afternoon.|今日の午後は雨が降りそうです。
+I won't be late again./I will not be late again.|もう二度とおくれません。
+Are you going to watch the game?|あなたはその試合を見るつもりですか？
+## 助動詞
+You must finish this by Friday.|あなたはこれを金曜日までに終えなければなりません。
+You must not run here./You mustn't run here.|ここで走ってはいけません。
+I have to clean my room.|わたしは自分の部屋をそうじしなければなりません。
+You don't have to hurry./You do not have to hurry.|あなたは急ぐ必要はありません。
+You should go to bed early.|あなたは早くねるべきです。
+May I use your phone?|あなたの電話を使ってもいいですか？
+Shall we go shopping?|（いっしょに）買い物に行きましょうか？
+Shall I open the window?|（わたしが）窓を開けましょうか？
+Will you help me with my homework?|わたしの宿題を手伝ってくれますか？
+Could you tell me the way to the station?|駅への道を教えていただけますか？
+## There is / There are
+There is a big tree in the park.|公園に大きな木が1本あります。
+There are many things to see in Kyoto.|京都には見るべきものがたくさんあります。
+Are there any convenience stores near here?|この近くにコンビニはありますか？
+There are thirty students in my class.|わたしのクラスには30人の生徒がいます。
+There was a big earthquake last year.|去年大きな地震がありました。
+Is there a bank near the station?|駅の近くに銀行はありますか？
+There aren't any eggs in the fridge./There are not any eggs in the fridge.|冷蔵庫に卵が1つもありません。
+How many people are there in your family?|あなたの家族は何人ですか？
+## 不定詞
+I like to read books.|わたしは本を読むことが好きです。
+My dream is to become a singer.|わたしの夢は歌手になることです。
+She went to the library to study.|彼女は勉強するために図書館へ行きました。
+I was happy to hear the news.|わたしはその知らせを聞いてうれしかった。
+I have a lot of homework to do.|わたしにはするべき宿題がたくさんあります。
+I want something cold to drink.|わたしは何か冷たい飲み物がほしいです。
+I got up early to watch the sunrise.|わたしは日の出を見るために早起きしました。
+Kyoto has many places to visit.|京都には訪れるべき場所がたくさんあります。
+## 動名詞
+I enjoyed playing the guitar.|わたしはギターをひいて楽しみました。
+Reading books is fun.|本を読むことは楽しい。
+He finished cleaning the room.|彼は部屋のそうじを終えました。
+Thank you for helping me.|手伝ってくれてありがとう。
+I'm good at playing tennis./I am good at playing tennis.|わたしはテニスをするのが得意です。
+My hobby is taking pictures.|わたしの趣味は写真をとることです。
+Please stop talking./Stop talking, please.|話すのをやめてください。
+How about going to the movies?|映画に行くのはどうですか？
+## 接続詞
+I think that he is right./I think that he's right.|わたしは彼が正しいと思います。
+I know that you are busy./I know that you're busy.|わたしはあなたがいそがしいことを知っています。
+I'm sure that you will win./I am sure that you will win.|わたしはあなたがきっと勝つと思います。
+When I got home, my mother was cooking.|わたしが家に帰ったとき、母は料理をしていました。
+If it rains tomorrow, I will stay home./If it rains tomorrow, I'll stay home.|もし明日雨なら、わたしは家にいます。
+I could not go out because it was raining./I couldn't go out because it was raining.|雨が降っていたので、わたしは外出できませんでした。
+I was sleeping when you called me.|あなたが電話してきたとき、わたしはねていました。
+You can go home after you finish your work.|仕事を終えたら家に帰っていいです。
+## 比較
+This bag is bigger than that one.|このかばんはあのかばんより大きい。
+Mt. Fuji is the highest mountain in Japan.|富士山は日本でいちばん高い山です。
+This question is as easy as that one.|この問題はあの問題と同じくらい簡単です。
+Ken is as tall as his father.|ケンは父親と同じくらいの背の高さです。
+Which do you like better, tea or coffee?|紅茶とコーヒーでは、どちらがより好きですか？
+I like summer the best of all seasons.|わたしはすべての季節の中で夏がいちばん好きです。
+This book is more interesting than that one.|この本はあの本よりおもしろい。
+She is the most famous singer in Japan./She's the most famous singer in Japan.|彼女は日本でいちばん有名な歌手です。
+He can run faster than me.|彼はわたしより速く走れます。
+## 受け身
+English is spoken in many countries.|英語は多くの国で話されています。
+This temple was built about 500 years ago.|この寺は約500年前に建てられました。
+The letter was written by my grandfather.|その手紙はわたしの祖父によって書かれました。
+This song is loved by young people.|この歌は若い人たちに愛されています。
+Was this picture taken in Hokkaido?|この写真は北海道でとられたのですか？
+These cars are made in Japan.|これらの車は日本で作られています。
+The window was broken by Tom.|その窓はトムによって割られました。
+The festival is held every August.|その祭りは毎年8月に開かれます。
+## SVOO・SVOC・look
+My father bought me a watch.|父はわたしにうで時計を買ってくれました。
+Please show me your notebook.|あなたのノートをわたしに見せてください。
+I'll give you this book./I will give you this book.|あなたにこの本をあげましょう。
+We call him Ken.|わたしたちは彼をケンと呼びます。
+The news made me sad.|その知らせはわたしを悲しくさせました。
+What do you call this flower in English?|この花を英語で何と呼びますか？
+You look happy today.|あなたは今日うれしそうに見えます。
+That sounds interesting.|それはおもしろそうですね。
+## It is 〜 to・疑問詞+to
+It is important to study every day./It's important to study every day.|毎日勉強することは大切です。
+It is easy for me to swim./It's easy for me to swim.|わたしにとって泳ぐことは簡単です。
+I don't know what to do./I do not know what to do.|わたしは何をすればよいかわかりません。
+Can you tell me how to use this?|これの使い方を教えてくれますか？
+I don't know how to make a cake./I do not know how to make a cake.|わたしはケーキの作り方を知りません。
+It is fun to play games with friends./It's fun to play games with friends.|友だちとゲームをするのは楽しいです。
+Do you know where to buy the tickets?|チケットをどこで買えばよいか知っていますか？
+Please tell me when to start./Tell me when to start, please.|いつ始めればよいか教えてください。
+## いろいろな文
+I'm sorry that I am late./I am sorry that I am late./I'm sorry that I'm late.|おくれてすみません。
+He was born in 2012.|彼は2012年に生まれました。
+I'm looking forward to the trip./I am looking forward to the trip.|わたしはその旅行を楽しみにしています。
+I have to get up early tomorrow.|わたしは明日早く起きなければなりません。
+I'm interested in Japanese history./I am interested in Japanese history.|わたしは日本の歴史に興味があります。
+He was surprised to see the snow.|彼は雪を見ておどろきました。
+Which is the longest river in the world?|世界でいちばん長い川はどれですか？
+I want to visit many countries in the future.|わたしは将来たくさんの国を訪れたいです。
+Let's take a picture together.|いっしょに写真をとりましょう。
+`;
+</script>
+<script>
+// 問題データ：1行 = 英語|日本語|絵文字（絵文字は省略可）。英語を「/」で区切ると別解（最初が見本）
+// 「# 〜文」の見出し以降は文、「## 」はテーマ・単元（7問以上）。検査は tests/test_english_data.py
+window.GAME_DATA = window.GAME_DATA || {};
+window.GAME_DATA.j3 = `
+# 中3　単語
+## 名詞
+society|社会
+government|政府
+population|人口
+economy|経済
+peace|平和
+war|戦争
+citizen|市民
+community|地域社会
+opinion|意見
+advice|助言・アドバイス
+solution|解決策
+effect|効果・影響
+result|結果
+situation|状況
+condition|状態
+system|制度・システム
+technology|科学技術
+disaster|災害
+earthquake|地震
+typhoon|台風
+flood|洪水
+pollution|汚染
+resource|資源
+electricity|電気
+waste|むだ・廃棄物
+garbage|生ごみ・ごみ
+desert|砂漠
+planet|惑星
+space|宇宙・空間
+universe|宇宙（全体）
+custom|習慣
+ceremony|式・儀式
+generation|世代
+wheelchair|車いす
+braille|点字
+translation|翻訳
+attention|注意
+ability|能力
+skill|技能・技術
+knowledge|知識
+effort|努力
+success|成功
+failure|失敗
+purpose|目的
+role|役割
+responsibility|責任
+relationship|関係
+agriculture|農業
+audience|観客・聴衆
+background|背景
+balance|バランス
+behavior|ふるまい
+benefit|利益・恩恵
+campaign|運動・キャンペーン
+charity|慈善
+climate|気候
+comment|意見・コメント
+competition|競争・大会
+conference|会議
+connection|つながり
+debate|討論
+democracy|民主主義
+development|発展・開発
+device|装置
+diversity|多様性
+emergency|緊急事態
+emotion|感情
+equipment|設備
+evidence|証拠
+expert|専門家
+freedom|自由
+goods|商品
+habit|（個人の）習慣・くせ
+harmony|調和
+heritage|遺産
+image|イメージ
+importance|重要性
+industry|産業
+invention|発明
+issue|問題
+leaf|葉
+material|材料
+method|方法
+mission|使命
+network|ネットワーク
+organization|組織
+origin|起源
+poverty|貧困
+process|過程
+progress|進歩
+quality|質
+quantity|量
+region|地域
+religion|宗教
+risk|危険性
+safety|安全
+schedule|予定
+species|（生物の）種
+spirit|精神
+structure|構造
+survey|調査
+theory|理論
+trade|貿易
+traffic|交通
+treasure|宝物
+value|価値
+wildlife|野生生物
+wisdom|知恵
+advantage|利点
+disadvantage|不利な点
+aim|目標
+alarm|警報
+ambulance|救急車
+anxiety|不安
+application|申しこみ・アプリ
+argument|議論
+article|記事
+atmosphere|大気・雰囲気
+author|著者
+award|賞
+bomb|爆弾
+border|国境
+budget|予算
+career|職業・経歴
+cell|細胞
+civilization|文明
+coast|海岸
+concept|概念
+conflict|対立
+consumer|消費者
+contribution|貢献
+crisis|危機
+crop|作物
+decade|10年間
+destination|目的地
+discrimination|差別
+disease|病気
+document|文書
+drought|干ばつ
+duty|義務
+ecosystem|生態系
+element|要素
+emission|排出
+employee|従業員
+encouragement|はげまし
+engine|エンジン
+entertainment|娯楽
+extinction|絶滅
+facility|施設
+factor|要因
+feature|特徴
+figure|姿・数字
+function|機能
+gap|差・すき間
+grain|穀物
+hardship|苦難
+hunger|飢え
+ingredient|材料（料理の）
+injury|けが
+insect|昆虫
+instruction|指示
+interview|インタビュー
+journalist|記者
+landscape|風景
+layer|層
+literature|文学
+majority|大多数
+manner|作法・方法
+marriage|結婚
+mayor|市長
+memorial|記念碑
+minority|少数派
+mixture|混合
+neighborhood|近所
+nutrition|栄養
+opportunity|機会
+permission|許可
+policy|政策
+politics|政治
+pressure|圧力
+priority|優先
+profit|利益・もうけ
+proposal|提案
+protest|抗議
+rate|割合・速度
+reality|現実
+refugee|難民
+relief|安心
+reputation|評判
+resident|住民
+revolution|革命
+reward|ほうび
+rhythm|リズム
+route|ルート・道筋
+satellite|人工衛星
+scholarship|奨学金
+sense|感覚
+shortage|不足
+sight|光景・視力
+signal|信号
+source|源
+stress|ストレス
+substance|物質
+supply|供給
+tax|税金
+territory|領土
+theme|テーマ
+threat|脅威
+tribe|部族
+vaccine|ワクチン
+variety|多様さ
+vehicle|乗り物
+victory|勝利
+violence|暴力
+virus|ウイルス
+volume|量・音量
+wealth|富
+welfare|福祉
+victim|犠牲者・被害者
+limit|限界・制限
+lack|欠けていること・不足する
+harm|害
+force|力
+state|州・状態
+## 動詞
+research|研究・研究する
+fail|失敗する
+respect|尊敬する・尊重する
+trust|信頼する
+support|支える・支援
+encourage|はげます
+express|表現する
+communicate|伝え合う
+discuss|話し合う
+suggest|提案する
+compare|比べる
+develop|発達させる・開発する
+discover|発見する
+invent|発明する
+produce|生産する
+create|創造する
+design|設計する・デザイン
+destroy|破壊する
+disappear|消える
+exist|存在する
+continue|続ける・続く
+realize|気づく・実現する
+mean|意味する
+depend|たよる・〜しだいである
+belong|所属する
+accept|受け入れる
+achieve|達成する
+avoid|さける
+allow|許可する・〜させておく
+prevent|防ぐ
+provide|提供する
+include|ふくむ
+rescue|救助する
+survive|生き残る
+influence|影響をあたえる・影響
+wonder|〜だろうかと思う
+challenge|挑戦・挑戦する
+admire|感心する
+apologize|謝る
+appreciate|感謝する
+arrange|並べる・手配する
+attract|引きつける
+breathe|呼吸する
+cancel|中止する
+consider|よく考える
+contribute|貢献する
+cooperate|協力する
+deal|扱う・取り引き
+decrease|減る・減らす
+deny|否定する
+donate|寄付する
+educate|教育する
+establish|設立する
+exchange|交換する
+expect|期待する
+export|輸出する
+import|輸入する
+focus|集中する・焦点
+gather|集まる・集める
+graduate|卒業する
+guard|守る・見張る
+handle|（手で）扱う・処理する
+ignore|無視する
+impress|感動させる
+inform|知らせる
+injure|けがをさせる
+judge|判断する
+manage|管理する・なんとか〜する
+measure|測る
+memorize|暗記する
+mention|述べる
+observe|観察する
+operate|操作する
+persuade|説得する
+predict|予測する
+preserve|保存する
+publish|出版する
+quit|やめる
+react|反応する
+recommend|すすめる
+refuse|断る
+release|放つ・発表する
+remind|思い出させる
+remove|取り除く
+replace|取りかえる
+represent|代表する
+request|頼む・依頼
+review|復習する・見直す
+satisfy|満足させる
+select|選ぶ
+separate|分ける
+struggle|奮闘する
+succeed|成功する
+translate|翻訳する
+vote|投票する
+abandon|捨てる
+absorb|吸収する
+adjust|調整する
+admit|認める
+adopt|採用する
+advise|助言する
+announce|発表する
+apply|申しこむ・当てはめる
+approach|近づく
+argue|言い争う
+assist|手伝う
+attach|取りつける
+attempt|試みる
+blame|責める
+broadcast|放送する
+calculate|計算する
+combine|組み合わせる
+complain|不満を言う
+concentrate|（気持ちを）集中する
+confirm|確認する
+confuse|混乱させる
+consume|消費する
+criticize|批判する
+defend|守る・防御する
+demand|要求する
+detect|見つける
+determine|決心する
+devote|ささげる
+disagree|反対する・意見が合わない
+distribute|配る
+emphasize|強調する
+employ|雇う・用いる
+enable|可能にする
+estimate|見積もる
+evaluate|評価する
+expand|広げる
+explore|探検する
+extend|のばす
+fascinate|魅了する
+flow|流れる
+forgive|許す（罪・失敗を）
+gain|得る
+generate|生み出す
+govern|治める
+hesitate|ためらう
+hire|雇う・（料金を払って）借りる
+indicate|示す
+inspire|刺激をあたえる
+install|設置する
+insist|主張する
+interrupt|さえぎる
+investigate|調査する
+involve|巻きこむ
+launch|打ち上げる・始める
+maintain|維持する
+migrate|移住する
+motivate|やる気にさせる
+negotiate|交渉する
+obey|従う
+occupy|占める
+occur|起こる
+oppose|反対する・対立する
+organize|準備する・まとめる
+overcome|乗りこえる
+participate|参加する
+permit|許可する
+pollute|汚染する
+possess|所有する
+postpone|延期する（1語）
+praise|ほめる
+promote|促進する
+propose|提案する・（結婚を）申しこむ
+prove|証明する
+pursue|追い求める
+recognize|認識する
+reflect|反映する
+regret|後悔する
+reject|拒絶する
+rely|たよる・あてにする
+remain|残る
+reveal|明らかにする
+ruin|台無しにする
+seek|求める
+sigh|ため息をつく
+submit|提出する
+switch|切りかえる
+tend|〜する傾向がある
+threaten|おびやかす
+transform|変える
+transport|輸送する
+treat|扱う・治療する
+unite|団結させる
+update|更新する
+affect|影響する
+## 形容詞・副詞
+human|人間・人間の
+serious|深刻な・まじめな
+terrible|ひどい
+global|地球規模の
+local|地元の
+public|公共の
+private|個人の・私立の
+official|公式の
+social|社会の
+cultural|文化の
+electric|電気の
+modern|現代の
+ancient|古代の
+recent|最近の
+certain|確かな・ある
+comfortable|快適な
+convenient|便利な
+peaceful|平和な
+equal|平等な
+fair|公平な
+unique|独特な
+various|さまざまな
+available|利用できる
+familiar|よく知っている・身近な
+valuable|価値のある
+precious|貴重な
+positive|前向きな
+negative|否定的な
+independent|自立した
+wise|かしこい・賢明な
+polite|ていねいな
+already|すでに
+yet|（疑問文で）もう・（否定文で）まだ
+ever|今までに
+just|ちょうど
+recently|最近
+especially|特に
+actually|実際は
+finally|ついに
+suddenly|突然
+instead|代わりに
+almost|ほとんど
+even|〜でさえ
+quite|かなり
+rather|むしろ・かなり
+however|しかしながら
+actual|実際の
+aware|気づいて
+basic|基本的な
+common|共通の・よくある
+complex|複雑な
+creative|創造的な
+curious|好奇心の強い
+digital|デジタルの
+domestic|国内の
+efficient|効率的な
+enormous|巨大な・ばくだいな
+essential|欠かせない
+extra|余分な
+flexible|柔軟な
+general|一般的な
+huge|巨大な・ものすごい
+ideal|理想的な
+major|主要な
+medical|医療の
+mental|心の・精神の
+national|国の・国民の
+native|生まれた土地の
+nuclear|核の
+obvious|明らかな
+ordinary|ふつうの
+original|独自の・元の
+physical|身体の
+practical|実用的な
+rare|めずらしい
+responsible|責任のある
+sudden|突然の
+typical|典型的な
+unfair|不公平な
+unusual|ふつうでない
+urban|都会の
+rural|いなかの
+worth|〜の価値がある
+anymore|もはや（〜ない）
+besides|そのうえ
+completely|完全に・すっかり
+directly|直接に
+eventually|結局は
+extremely|非常に
+fortunately|幸運にも
+gradually|だんだんと
+immediately|すぐに
+indeed|本当に
+mostly|大部分は・たいてい
+naturally|自然に・当然
+nowadays|近ごろは
+otherwise|そうでなければ
+perfectly|完全に・完ぺきに
+rarely|めったに〜ない
+seriously|真剣に
+therefore|したがって
+unfortunately|残念ながら
+academic|学問の
+accurate|正確な
+advanced|進んだ
+alternative|代わりの
+annual|毎年の
+anxious|心配して
+appropriate|適切な・ふさわしい
+artificial|人工の
+automatic|自動の
+average|平均の
+bilingual|2か国語を話す
+brief|短い
+capable|能力がある
+chemical|化学の
+classical|古典的な
+constant|絶え間ない
+countless|数えきれない
+delicate|繊細な
+desperate|必死の
+dramatic|劇的な
+economic|経済の
+elementary|初歩の
+emotional|感情的な
+endangered|絶滅の危機にある
+environmental|環境の
+eternal|永遠の
+evil|邪悪な
+financial|財政の
+frequent|ひんぱんな
+grand|壮大な
+harmful|有害な
+historical|歴史的な
+hopeful|希望に満ちた
+impressive|印象的な
+incredible|信じられない
+individual|個々の
+industrial|産業の
+innocent|無実の
+intelligent|知的な
+invisible|目に見えない
+legal|合法の
+limited|限られた
+logical|論理的な
+meaningful|意味のある
+military|軍の
+minor|小さい方の
+moral|道徳の
+numerous|多数の
+opposite|反対の
+organic|有機の
+overseas|海外の
+permanent|永久の
+political|政治の
+potential|潜在的な
+previous|前の
+primary|主要な・初等の
+professional|専門的な・プロの
+proper|適切な・正式の
+regular|定期的な
+reliable|信頼できる
+remote|遠くはなれた
+scientific|科学的な
+senior|年上の
+sensitive|敏感な
+severe|厳しい（天候・痛みが）
+significant|重要な
+silly|ばかげた
+sincere|誠実な
+solar|太陽の
+specific|特定の
+spiritual|精神的な
+stable|安定した
+strict|厳しい（規則・人が）
+sufficient|十分な
+suitable|適した
+temporary|一時的な
+tropical|熱帯の
+universal|普遍的な
+vast|広大な
+visible|目に見える
+vital|きわめて重要な
+voluntary|自発的な
+widespread|広く行きわたった
+absolutely|絶対に
+accidentally|偶然に
+approximately|約
+constantly|絶えず
+definitely|確かに
+deeply|深く
+entirely|完全に・まったく
+equally|平等に
+frankly|率直に
+generally|一般に
+increasingly|ますます（1語）
+largely|大部分は・主に
+mainly|主に
+moreover|さらに（1語）
+necessarily|必ず
+obviously|明らかに
+originally|もともと
+partly|部分的に
+possibly|ことによると
+properly|適切に
+rapidly|急速に
+regularly|定期的に
+relatively|比較的
+roughly|おおよそ
+similarly|同様に
+steadily|着実に
+strongly|強く
+thus|このように
+widely|広く
+female|女性の・めすの
+male|男性の・おすの
+## 代名詞・前置詞・接続詞など
+since|〜以来
+although|〜だけれども
+though|〜だけれども・（文の終わりで）でも
+whether|〜かどうか
+unless|〜しない限り
+beyond|〜をこえて
+throughout|〜のあいだじゅう・〜のすみずみまで
+except|〜を除いて
+within|〜以内に
+## 熟語・表現
+global warming|地球温暖化
+sign language|手話
+universal design|ユニバーサルデザイン
+each other|おたがい
+carbon dioxide|二酸化炭素
+fossil fuel|化石燃料
+renewable energy|再生可能エネルギー
+solar power|太陽光発電
+World Heritage Site|世界遺産
+so that|〜するように（あとに文）
+as soon as|〜するとすぐに
+as well as|〜と同様に
+according to|〜によれば
+because of|〜のために（原因）
+thanks to|〜のおかげで
+instead of|〜の代わりに
+in order to|〜するために（in 〜）
+more and more|ますます（3語）
+be based on|〜に基づいている
+be made of|〜でできている（材料）
+be made from|〜から作られる（原料）
+be known as|〜として知られている
+be covered with|〜でおおわれている
+be filled with|〜で満たされている
+be worried about|〜を心配している
+be used to|〜に慣れている
+come up with|〜を思いつく
+deal with|〜に対処する
+get along with|〜と仲よくやっていく
+get used to|〜に慣れる
+have no idea|まったくわからない
+in addition|さらに・加えて（2語）
+in other words|言いかえれば
+in spite of|〜にもかかわらず
+keep on|〜し続ける
+make sure|確かめる
+make use of|〜を利用する
+play a role in|〜で役割を果たす
+pay attention to|〜に注意をはらう
+put off|延期する（2語）
+result in|〜という結果になる
+run out of|〜を使い果たす
+so far|今までのところ
+take action|行動を起こす
+take place|行われる
+the number of|〜の数
+a number of|たくさんの
+as a result|結果として
+at least|少なくとも
+even if|たとえ〜でも
+for instance|たとえば
+in the past|過去に
+no longer|もはや〜ない
+on time|時間どおりに
+so as to|〜するために（so 〜）
+as long as|〜する限り
+by the time|〜するまでに
+in case|〜の場合に備えて
+look up|調べる
+point out|指摘する
+turn into|〜に変わる
+work on|〜に取り組む
+# 中3　文
+## 現在完了（継続）
+I have lived in this town for ten years.|わたしはこの町に10年間住んでいます。
+How long have you known him?|あなたは彼とどのくらいの間知り合いですか？
+I have known him since I was a child.|わたしは子どものころから彼を知っています。
+She has been sick since last week.|彼女は先週からずっと病気です。
+We have been friends for a long time.|わたしたちは長い間友だちです。
+How long has he lived in Japan?|彼はどのくらい日本に住んでいますか？
+He has lived here since 2020.|彼は2020年からここに住んでいます。
+I have wanted this bike for a long time.|わたしは長い間この自転車がほしかった。
+## 現在完了（経験）
+I have been to Okinawa three times.|わたしは沖縄に3回行ったことがあります。
+Have you ever been to Okinawa?|あなたは沖縄に行ったことがありますか？
+I have never seen snow.|わたしは雪を見たことがありません。
+Have you ever read this book?|あなたはこの本を読んだことがありますか？
+She has visited France twice.|彼女はフランスを2回訪れたことがあります。
+I have seen this movie before.|わたしは以前この映画を見たことがあります。
+How many times have you climbed Mt. Fuji?|あなたは富士山に何回登ったことがありますか？
+He has never eaten sushi.|彼はすしを食べたことが一度もありません。
+## 現在完了（完了）
+I have just finished lunch.|わたしはちょうど昼食を終えたところです。
+We have already finished our homework.|わたしたちはもう宿題を終えました。
+Has the train left yet?|電車はもう出発しましたか？
+I haven't decided yet./I have not decided yet.|わたしはまだ決めていません。
+She has already left home.|彼女はもう家を出ました。
+Have you cleaned your room yet?|あなたはもう部屋をそうじしましたか？
+The concert has just started.|コンサートはちょうど始まったところです。
+I have already read the book.|わたしはもうその本を読みました。
+## 現在完了進行形
+It has been raining since this morning.|今朝からずっと雨が降っています。
+I have been studying English for two hours.|わたしは2時間ずっと英語を勉強しています。
+How long have you been waiting?|あなたはどのくらい待っているのですか？
+He has been playing video games since noon.|彼は正午からずっとテレビゲームをしています。
+We have been practicing for the concert.|わたしたちはコンサートのためにずっと練習しています。
+She has been working here for five years.|彼女はここで5年間働いています。
+Have you been waiting long?|長く待っていますか？
+It has been snowing for three days.|3日間ずっと雪が降っています。
+## 関係代名詞
+I have a friend who lives in Canada./I have a friend that lives in Canada.|わたしにはカナダに住んでいる友だちがいます。
+The boy who is running is my brother./The boy that is running is my brother./The boy that's running is my brother.|走っている男の子はわたしの弟です。
+This is the picture that I took in Nara./This is the picture which I took in Nara./This is the picture I took in Nara.|これはわたしが奈良でとった写真です。
+This is the book I bought yesterday./This is the book that I bought yesterday./This is the book which I bought yesterday.|これはわたしが昨日買った本です。
+Do you know the girl who is singing?/Do you know the girl that is singing?/Do you know the girl that's singing?|歌っている女の子を知っていますか？
+I want a dog which has long ears./I want a dog that has long ears.|わたしは耳の長い犬がほしいです。
+The man I met yesterday was very kind./The man who I met yesterday was very kind./The man that I met yesterday was very kind.|わたしが昨日会った男の人はとても親切でした。
+The cake which my mother made was delicious./The cake that my mother made was delicious./The cake my mother made was delicious.|母が作ったケーキはとてもおいしかった。
+He is a singer who is popular in Asia./He is a singer that is popular in Asia./He's a singer who is popular in Asia./He's a singer that's popular in Asia.|彼はアジアで人気がある歌手です。
+## 分詞の後置修飾
+Look at the cat sleeping on the sofa.|ソファの上で眠っているねこを見て。
+I have a car made in Germany.|わたしはドイツ製の車を持っています。
+The girl talking with Ken is my sister.|ケンと話している女の子はわたしの姉です。
+This is a picture painted by Picasso.|これはピカソによって描かれた絵です。
+The boy playing the piano is my classmate.|ピアノをひいている男の子はわたしのクラスメートです。
+I read a book written in English.|わたしは英語で書かれた本を読みました。
+Who is the man standing by the door?|ドアのそばに立っている男の人はだれですか？
+This is a cake made with rice flour.|これは米粉で作られたケーキです。
+## 間接疑問
+Do you know where he lives?|彼がどこに住んでいるか知っていますか？
+I don't know what he wants./I do not know what he wants.|わたしは彼が何をほしがっているのかわかりません。
+Can you tell me when the bus leaves?|バスがいつ出発するか教えてくれますか？
+I wonder why she was angry.|彼女はなぜおこっていたのだろう。
+I don't know how old she is./I do not know how old she is.|わたしは彼女が何歳か知りません。
+Please tell me what time it is./Tell me what time it is, please.|今何時か教えてください。
+Do you know who made this?|だれがこれを作ったか知っていますか？
+I want to know where she bought it.|わたしは彼女がそれをどこで買ったのか知りたい。
+## want/tell/ask 人 to 〜
+I want you to help me.|わたしはあなたに手伝ってほしい。
+My mother told me to clean my room.|母はわたしに部屋をそうじするように言いました。
+Ken asked me to open the window.|ケンはわたしに窓を開けるようにたのみました。
+My teacher told us to be quiet.|先生はわたしたちに静かにするように言いました。
+I asked him to call me later.|わたしは彼にあとで電話するようにたのみました。
+Do you want me to help you?|わたしに手伝ってほしいですか？
+My parents want me to be a doctor.|両親はわたしに医者になってほしいと思っています。
+She asked me to wait here.|彼女はわたしにここで待つようにたのみました。
+## 原形不定詞（let・help・make）
+Let me introduce myself.|自己紹介させてください。
+Please let me know your idea./Let me know your idea, please.|あなたの考えをわたしに知らせてください。
+I helped my father wash the car.|わたしは父が車を洗うのを手伝いました。
+The movie made me cry.|その映画はわたしを泣かせました。
+Let me see your passport.|あなたのパスポートを見せてください。
+My mother made me clean the kitchen.|母はわたしに台所をそうじさせました。
+Can you help me carry this box?/Can you help me to carry this box?|この箱を運ぶのを手伝ってくれますか？
+Let me think about it.|それについて考えさせてください。
+## It is 〜 for 〜 to・too 〜 to など
+It is important for us to save water./It's important for us to save water.|わたしたちにとって水を節約することは大切です。
+It is difficult for me to answer this question./It's difficult for me to answer this question.|わたしにとってこの質問に答えるのはむずかしい。
+It is too cold to swim./It's too cold to swim.|寒すぎて泳げません。
+He is old enough to drive a car./He's old enough to drive a car.|彼は車を運転できる年齢です。
+This box is so heavy that I can't carry it./This box is so heavy that I cannot carry it.|この箱はとても重いので、わたしは運べません。
+It was too hot to sleep last night.|昨夜は暑すぎてねむれませんでした。
+This bag is too heavy for me to carry.|このかばんはわたしには重すぎて運べません。
+She is kind enough to help everyone./She's kind enough to help everyone.|彼女はみんなを助けるほど親切です。
+## 仮定法
+I wish I could fly.|空を飛べたらいいのに。
+I wish I had a big house.|大きな家を持っていたらいいのに。
+If I were you, I would study harder./If I were you, I'd study harder.|もしわたしがあなたなら、もっと一生けんめい勉強するのに。
+If I had time, I would go with you./If I had time, I'd go with you.|もし時間があれば、あなたといっしょに行くのに。
+If I had wings, I could fly to you.|もしつばさがあれば、あなたのところへ飛んでいけるのに。
+I wish I were taller.|もっと背が高ければいいのに。
+If I were a bird, I would fly around the world./If I were a bird, I'd fly around the world.|もしわたしが鳥なら、世界中を飛び回るのに。
+I wish I could speak English well.|英語を上手に話せたらいいのに。
+## 感嘆文
+What a beautiful picture this is!|これはなんて美しい絵なのでしょう！
+How fast he runs!|彼はなんて速く走るのでしょう！
+What a big dog!|なんて大きな犬なんでしょう！
+How beautiful this flower is!|この花はなんて美しいのでしょう！
+What an interesting story!|なんておもしろい話なんでしょう！
+How kind you are!|あなたはなんて親切なのでしょう！
+What delicious cookies these are!|これらはなんておいしいクッキーなんでしょう！
+How tall that building is!|あの建物はなんて高いのでしょう！
+## いろいろな文
+The book is written in easy English.|その本はやさしい英語で書かれています。
+I was surprised at the news.|わたしはその知らせにおどろきました。
+We should think about the environment.|わたしたちは環境について考えるべきです。
+Plastic waste is a serious problem.|プラスチックごみは深刻な問題です。
+I'm looking forward to seeing you./I am looking forward to seeing you.|あなたに会えるのを楽しみにしています。
+I'm proud of my team./I am proud of my team.|わたしは自分のチームを誇りに思います。
+Both Ken and Mike are from Osaka.|ケンもマイクも大阪の出身です。
+Not only Ken but also Mike likes soccer.|ケンだけでなくマイクもサッカーが好きです。
+Shall I show you around?|（わたしが）案内しましょうか？
+Would you like some more tea?|お茶をもう少しいかがですか？
+I'd like to try it./I would like to try it.|わたしはそれをやってみたいです。
+Although it was raining, we played soccer.|雨が降っていたけれども、わたしたちはサッカーをしました。
+The earthquake destroyed many houses.|その地震は多くの家を破壊しました。
+We need to protect the earth for the next generation.|わたしたちは次の世代のために地球を守る必要があります。
+Many people use sign language to communicate.|多くの人がコミュニケーションをとるために手話を使います。
+Technology has changed our lives.|科学技術はわたしたちの生活を変えてきました。
+This is the most exciting game I have ever watched.|これはわたしが今までに見た中でいちばんわくわくする試合です。
+I have lost my key.|わたしはかぎをなくしてしまいました。
+Have you finished your report yet?|あなたはもうレポートを終えましたか？
+The language spoken in Brazil is Portuguese.|ブラジルで話されている言語はポルトガル語です。
+Tell me what you think.|あなたがどう思うか教えてください。
+Everyone respects her as a leader.|みんなが彼女をリーダーとして尊敬しています。
+`;
+</script>
+<script>
+const WORDS = window.GAME_DATA;
+const { esc, ymd, today, seededRandom, weighted, isImeKey } = MQ.util;
+const { $, show, visible, bind } = MQ.ui;
+const LEVEL_META = [
+  { id: 'e56', name: '小5・6', desc: '小学校で習う単語と表現', time: 60, rate: 0.8 },
+  { id: 'j1', name: '中1', desc: 'be動詞・一般動詞・進行形・過去形など', time: 60, rate: 0.9 },
+  { id: 'j2', name: '中2', desc: '未来・不定詞・動名詞・比較・受け身など', time: 90, rate: 0.95 },
+  { id: 'j3', name: '中3', desc: '現在完了・関係代名詞・分詞・仮定法など', time: 90, rate: 0.95 },
+];
+// 問題データの読み込み。英語は「/」で区切ると別解（最初が見本で、記録のキーにもなる）。欠けた行は飛ばす
+function parseItems(text) {
+  let theme = '', sent = false;
+  const out = [];
+  (text || '').split('\n').forEach(l => {
+    if (!l.trim()) return;
+    if (l.startsWith('## ')) { theme = l.slice(3).trim(); return; }
+    if (l.startsWith('#')) { sent = /文/.test(l); theme = ''; return; }
+    const [en = '', ja = '', icon = ''] = l.split('|');
+    const answers = en.split('/').map(s => s.trim()).filter(Boolean);
+    if (!answers.length || !ja.trim()) return;
+    out.push({ en: answers[0], answers, ja: ja.trim(), icon: icon.trim(), theme, sent });
+  });
+  return out;
+}
+const LEVELS = LEVEL_META.map(m => ({ ...m, items: parseItems(WORDS[m.id]) }));
+
+const TYPABLE = /[a-z0-9' ]/i;
+// 打つキーの並び（記号を除き小文字に）
+const keysOf = s => [...s].filter(ch => TYPABLE.test(ch)).join('').toLowerCase();
+// 打つキーを n 個打ったあとの位置（次に打つ文字。記号は飛ばす）
+function posAfter(en, n) {
+  let i = 0;
+  for (; i < en.length; i++) {
+    if (!TYPABLE.test(en[i])) continue;
+    if (n-- === 0) break;
+  }
+  return i;
+}
+
+const MODES = [
+  { id: 'word', name: '単語のみ' },
+  { id: 'sentence', name: '文章のみ' },
+  { id: 'mix', name: '単語と文章' },
+  { id: 'review', name: '復習' },
+];
+const RANKED_MODES = MODES.filter(m => m.id !== 'review');
+const ASKS = [
+  { id: 'read', name: '👀 日本語を見る', note: '日本語と絵を見て、英語を打ちます。' },
+  { id: 'listen', name: '👂 聞き取り', note: '日本語をかくし、音だけで打ちます（Enterでもう一度きけます）。まちがえると日本語が出ます。' },
+];
+const listenOk = () => MQ.speech.available();
+const listenOffNote = () => MQ.speech.missing()
+  ? '⚠️ ここには英語の声がないので、読み上げと聞き取りは使えません。Chrome か Edge で開くと使えます。'
+  : '聞き取りは、せっていで「英語の読み上げ」をオンにすると選べます（読み上げが使えるブラウザのみ）。';
+const HINTS = [
+  { id: 'trace', name: '👀 なぞる', note: '答えが全部グレーで見えています。見ながら打つだけでOK。' },
+  { id: 'grow', name: '🌱 だんだん', note: 'はじめは全部見えています。ノーミスで打てるたびに、その単語のヒントが少しずつ消えていきます（おぼえ度★★★でヒントなし）。' },
+  { id: 'first', name: '🔤 さいしょの文字', note: '単語の最初の1文字だけ見えます。' },
+  { id: 'none', name: '🔥 なし', note: 'ヒントなしで、全部思い出して打ちます。' },
+];
+const KINDS = [
+  { id: 'normal', name: 'ふつう', note: '' },
+  { id: 'count', name: 'じっくり10問', note: '時間制限なしで10問。あせらず遊べます（ランキングには記録されません）。' },
+  { id: 'daily', name: '', note: '今日のチャレンジ：その日はだれが遊んでも、同じ問題が同じ順番で出ます。' },
+];
+const COUNT = 10;
+const isSentence = it => it.sent;
+const modeName = id => MODES.find(m => m.id === id).name;
+
+// ---- 保存（プレイヤー一覧と設定はシリーズ共通、記録はこのゲーム用） ----
+const GAME_ID = 'english_typing';
+const DATA = MQ.gameKit.data(MQ.gameStore(GAME_ID, 2, () => ({ players: {}, rankings: {} })),
+  { maps: ['weak', 'dex', 'best', 'mastery'], stats: { bestArea: 0, maxCombo: 0, bestScore: 0 } });
+const { save, profileOf, rankList } = DATA;
+let curNick = null;
+const curProfile = () => profileOf(curNick || '\u0000');
+const weakOf = (p, lv) => p.weak[lv] || (p.weak[lv] = {});
+const dexOf = (p, lv) => p.dex[lv] || (p.dex[lv] = {});
+
+const rankKey = (kind, lv, mode) => kind === 'daily' ? `daily:${today()}:${lv}:${mode}` : `${lv}:${mode}`;
+// 1週間より前の「今日のチャレンジ」の記録は捨てる
+(function prune() {
+  const lim = ymd(new Date(Date.now() - 7 * 864e5));
+  const old = k => { const m = /^daily:(\d{4}-\d{2}-\d{2})/.exec(k); return m && m[1] < lim; };
+  // 今のレベル構成にないデータも捨てる
+  const ids = new Set(LEVEL_META.map(m => m.id));
+  const lvOf = k => { const a = k.split(':'); return a[0] === 'daily' ? a[2] : a[0]; };
+  const drop = k => old(k) || !ids.has(lvOf(k));
+  const { rankings, players } = DATA.store;
+  Object.keys(rankings).forEach(k => { if (drop(k)) delete rankings[k]; });
+  Object.values(players).forEach(p => {
+    Object.keys(p.best || {}).forEach(k => { if (drop(k)) delete p.best[k]; });
+    ['weak', 'dex'].forEach(f => Object.keys(p[f] || {}).forEach(k => { if (!ids.has(k)) delete p[f][k]; }));
+  });
+})();
+
+function poolOf(lv, mode, p, theme) {
+  let items;
+  if (mode === 'review') { const w = weakOf(p || curProfile(), lv.id); items = lv.items.filter(it => w[it.en]); }
+  else items = lv.items.filter(it => mode === 'mix' || (mode === 'sentence') === isSentence(it));
+  return theme && theme !== 'all' ? items.filter(it => it.theme === theme) : items;
+}
+const themesOf = (lv, mode) => [...new Set(poolOf(lv, mode).map(it => it.theme).filter(Boolean))];
+
+// 冒険エリア（AREA_LEN 文字正解で次のエリアへ）
+const AREA_LEN = 40;
+const AREAS = [
+  { name: '草原', obs: '🪨', bg: 'linear-gradient(#e0f2fe, #bbf7d0)', deco: ['🌳', '🌼', '🦋', '🌳'] },
+  { name: '森', obs: '🪵', bg: 'linear-gradient(#d9f99d, #4ade80)', deco: ['🌲', '🍄', '🌲', '🐿️'] },
+  { name: '川', obs: '🪨', bg: 'linear-gradient(#e0f2fe, #7dd3fc)', deco: ['🏞️', '🐟', '🌿', '🐸'] },
+  { name: '山', obs: '🪨', bg: 'linear-gradient(#f5f5f4, #a8a29e)', deco: ['⛰️', '🦅', '🪨', '⛰️'] },
+  { name: '雪山', obs: '🧊', bg: 'linear-gradient(#f8fafc, #cbd5e1)', deco: ['🏔️', '⛄', '❄️', '🏔️'] },
+  { name: '砂漠', obs: '🌵', bg: 'linear-gradient(#fef9c3, #fcd34d)', deco: ['🌵', '🐪', '☀️', '🌵'] },
+  { name: '海', obs: '🌊', bg: 'linear-gradient(#bae6fd, #2563eb)', deco: ['🌊', '🐬', '⛵', '🐳'] },
+  { name: '夜空', obs: '🧱', bg: 'linear-gradient(#1e1b4b, #4338ca)', deco: ['🌙', '⭐', '🦉', '✨'] },
+  { name: '宇宙', obs: '☄️', bg: 'linear-gradient(#020617, #312e81)', deco: ['🪐', '🚀', '🌟', '🛸'] },
+  { name: '伝説の城', obs: '🛡️', bg: 'linear-gradient(#fdf4ff, #f0abfc)', deco: ['🏰', '👑', '💎', '🐉'] },
+];
+const areaInfo = n => ({ ...AREAS[n % AREAS.length], lap: Math.floor(n / AREAS.length) });
+const areaLabel = n => { const a = areaInfo(n); return `エリア${n + 1} ${a.name}${a.lap ? `（${a.lap + 1}周目）` : ''}`; };
+
+// ---- キャラクター ----
+// ぼうけん図鑑に出す、単語帳の達成（学年段階ごとに半分・ぜんぶ）
+const bookMarks = p => LEVELS.flatMap(l => {
+  const n = l.items.filter(it => dexOf(p, l.id)[it.en]).length;
+  return [n * 2 >= l.items.length && `${l.id}:half`, n === l.items.length && `${l.id}:full`].filter(Boolean);
+});
+const dexCount = p => LEVELS.reduce((a, l) => a + l.items.filter(it => dexOf(p, l.id)[it.en]).length, 0);
+
+let selected = 'e56', selMode = 'mix', selKind = 'normal', selTheme = 'all', selHint = 'grow', selAsk = 'read';
+let rankKind = 'normal', rankTab = 'e56', rankMode = 'mix';
+let lastEntry = null, g = null, resultAt = 0, dexTab = 'e56';
+
+// ---- 音声・効果音（共通部品） ----
+function speak(text, rate) {
+  if (g && g.paused) return;
+  MQ.speech.say(text, { rate });
+}
+const comboTier = c => Math.min(Math.floor(c / 10), 3);
+
+
+function floatText(text, perfect) {
+  const el = $('#float');
+  el.textContent = text;
+  el.className = perfect ? 'perfect' : '';
+  void el.offsetWidth;
+  el.classList.add('show');
+}
+
+// ---- タイトル ----
+const levelOf = id => LEVELS.find(l => l.id === id);
+const dailyLabel = () => { const d = new Date(); return `今日のチャレンジ（${d.getMonth() + 1}/${d.getDate()}）`; };
+
+// ---- プレイヤー ----
+const PREFS = MQ.gameKit.prefs([
+  { key: 'level', get: () => selected, set: x => { selected = rankTab = dexTab = x; }, ok: x => !!levelOf(x) },
+  { key: 'mode', get: () => selMode, set: x => { selMode = x; }, ok: x => MODES.some(m => m.id === x) },
+  { key: 'kind', get: () => selKind, set: x => { selKind = rankKind = x; }, ok: x => KINDS.some(k => k.id === x) },
+  { key: 'theme', get: () => selTheme, set: x => { selTheme = x; }, ok: x => typeof x === 'string', def: 'all' },
+  { key: 'hint', get: () => selHint, set: x => { selHint = x; }, ok: x => HINTS.some(h => h.id === x), def: 'grow' },
+  { key: 'ask', get: () => selAsk, set: x => { selAsk = x; }, ok: x => ASKS.some(a => a.id === x), def: 'read' },
+]);
+function selectPlayer(name) {
+  curNick = name;
+  MQ.series.select(name);
+  PREFS.apply(profileOf(name).prefs);
+}
+function savePrefs() {
+  if (!curNick) return;
+  profileOf(curNick, true).prefs = PREFS.collect();
+  save();
+}
+const playerNames = () => MQ.series.names();
+
+const picker = MQ.playerPicker({
+  current: () => curNick,
+  label: n => { const st = MQ.history.streak(n); return `<span>${MQ.hero.look(n).e}</span>${esc(n)}${st >= 2 ? `<b class="fire">🔥${st}</b>` : ''}`; },
+  onChange(name, isNew) {
+    if (isNew) profileOf(name, true);
+    selectPlayer(name);
+    if (isNew) savePrefs();
+    refreshTitle();
+  },
+});
+
+function renderSelect() {
+  const lv = levelOf(selected);
+  if (!poolOf(lv, selMode).length || (selMode === 'review' && selKind === 'daily')) selMode = 'mix';
+  $('#levels').innerHTML = LEVELS.map(l =>
+    `<button class="level${l.id === selected ? ' sel' : ''}" data-id="${l.id}"><b>${l.name}</b><span>${l.desc}（${l.time}秒・${l.items.length}問）</span></button>`).join('');
+  bind('.level', b => { selected = rankTab = dexTab = b.dataset.id; savePrefs(); refreshTitle(); });
+  $('#modes').innerHTML = MODES.map(m => {
+    const n = poolOf(lv, m.id).length;
+    const off = !n || (m.id === 'review' && selKind === 'daily');
+    const label = m.id === 'review' ? `復習（苦手 ${n}問）` : `${m.name}（${n}問）`;
+    return `<button class="mode${m.id === selMode ? ' sel' : ''}" data-mode="${m.id}"${off ? ' disabled' : ''}>${label}</button>`;
+  }).join('');
+  bind('#modes .mode', b => { selMode = b.dataset.mode; if (selMode !== 'review') rankMode = selMode; savePrefs(); refreshTitle(); });
+  const canListen = listenOk();
+  MQ.gameKit.choices('#asks', ASKS.map(a => ({ ...a, off: a.id === 'listen' && !canListen })), canListen ? selAsk : 'read', 'ask', v => { selAsk = v; savePrefs(); refreshTitle(); });
+  $('#askNote').textContent = canListen ? ASKS.find(a => a.id === selAsk).note : listenOffNote();
+  MQ.gameKit.choices('#hints', HINTS, selHint, 'hint', v => { selHint = v; savePrefs(); refreshTitle(); });
+  $('#hintNote').textContent = HINTS.find(h => h.id === selHint).note;
+  $('#kinds').innerHTML = KINDS.map(k =>
+    `<button class="mode${k.id === selKind ? ' sel' : ''}" data-kind="${k.id}"${k.id === 'daily' && selMode === 'review' ? ' disabled' : ''}>${k.id === 'daily' ? dailyLabel() : k.name}</button>`).join('');
+  bind('#kinds .mode', b => { selKind = b.dataset.kind; if (selKind !== 'count') rankKind = selKind; savePrefs(); refreshTitle(); });
+  $('#kindNote').textContent = KINDS.find(k => k.id === selKind).note;
+  const themes = themesOf(lv, selMode);
+  if (selTheme !== 'all' && !themes.includes(selTheme)) selTheme = 'all';
+  const sel = $('#theme');
+  sel.innerHTML = `<option value="all">すべて（${poolOf(lv, selMode).length}問）</option>` +
+    themes.map(t => `<option value="${esc(t)}"${t === selTheme ? ' selected' : ''}>${esc(t)}（${poolOf(lv, selMode, null, t).length}問）</option>`).join('');
+  sel.disabled = selKind === 'daily';
+  if (selKind === 'daily') sel.value = 'all';
+  sel.onchange = () => { selTheme = sel.value; savePrefs(); refreshTitle(); };
+  $('#startBtn').disabled = !curNick;
+  $('#startNote').textContent = curNick ? `${curNick} で遊びます（Enterでもスタート）` : 'まずプレイヤーをとうろくしてね';
+}
+
+function renderRanking() {
+  MQ.gameKit.tabs('#kindTabs', [{ id: 'normal', name: 'ふつう' }, { id: 'daily', name: dailyLabel() }], rankKind, v => { rankKind = v; renderRanking(); }, 'kind');
+  MQ.gameKit.tabs('#tabs', LEVELS, rankTab, v => { rankTab = v; renderRanking(); });
+  const lv = levelOf(rankTab);
+  const modes = RANKED_MODES.filter(m => poolOf(lv, m.id).length);
+  if (!modes.some(m => m.id === rankMode)) rankMode = 'mix';
+  MQ.gameKit.tabs('#modeTabs', modes, rankMode, v => { rankMode = v; renderRanking(); }, 'mode');
+  MQ.gameKit.rankTable('#rankTable', rankList(rankKey(rankKind, rankTab, rankMode)), lastEntry, [
+    ['スコア', r => r.score, true], ['到達', r => `エリア${r.area}`], ['たんご', r => r.words, true], ['正確さ', r => `${r.acc}%`, true]]);
+}
+
+const { render: renderSettings } = MQ.gameKit.settings({
+  data: DATA, gameId: GAME_ID, name: 'えいたんタイピング', what: '単語帳・苦手単語・ランキング',
+  who: n => `${MQ.hero.look(n).e} ${esc(n)}`,
+  note: p => `単語帳 ${dexCount(p)}語・ベストスコア ${p.stats.bestScore}・最高エリア ${p.stats.bestArea}`,
+  onCleared: n => { if (n === null || n === curNick) lastEntry = null; },
+});
+
+function refreshTitle() { picker.render(); renderSelect(); }
+
+const SCREENS = {
+  rank: () => { rankTab = selected; rankKind = selKind; rankMode = selMode === 'review' ? 'mix' : selMode; renderRanking(); },
+  dex: () => { renderDex(); },
+  settings: renderSettings,
+  records: renderRecords,
+};
+function openScreen(id) { SCREENS[id](); show(id); }
+
+// ---- 単語帳（ヒントなし・ノーミスで打てた語） ----
+function renderDex() {
+  const p = curProfile(), lv = levelOf(dexTab), got = dexOf(p, lv.id);
+  $('#dexWho').textContent = curNick ? `${curNick} の単語帳（ぜんぶで ${dexCount(p)} 語）` : 'まずタイトル画面でプレイヤーをとうろくしてね。';
+  $('#dexTabs').innerHTML = LEVELS.map(l => {
+    const n = l.items.filter(it => dexOf(p, l.id)[it.en]).length;
+    return `<button class="tab${l.id === dexTab ? ' sel' : ''}" data-id="${l.id}">${l.name}　${n}/${l.items.length}</button>`;
+  }).join('');
+  bind('#dexTabs .tab', b => { dexTab = b.dataset.id; renderDex(); });
+  const n = lv.items.filter(it => got[it.en]).length;
+  $('#dexBar').style.width = (n / lv.items.length * 100) + '%';
+  $('#dexCount').textContent = `${n} / ${lv.items.length} 語（${Math.floor(n / lv.items.length * 100)}%）　カードをクリックすると発音が聞けます。`;
+  $('#dexGrid').innerHTML = lv.items.map((it, i) => got[it.en]
+    ? `<div class="card" data-i="${i}"><div class="i">${it.icon || '📘'}</div><div class="en">${esc(it.en)}</div><div class="jj">${esc(it.ja)}</div></div>`
+    : `<div class="card lock"><div class="i">❔</div><div class="en">？？？</div><div class="jj">${esc(it.ja)}</div></div>`).join('');
+  bind('.card[data-i]', b => { MQ.sound.unlock(); speak(lv.items[b.dataset.i].en, lv.rate); });
+}
+
+// ---- ゲーム ----
+function startGame() {
+  if (!curNick) { show('title'); refreshTitle(); $('#nick').focus(); return; }
+  const lv = levelOf(selected), nick = curNick, p = profileOf(nick, true);
+  const mode = selMode, kind = mode === 'review' ? 'normal' : selKind;
+  const theme = kind === 'daily' ? 'all' : selTheme;
+  const pool = poolOf(lv, mode, p, theme);
+  if (!pool.length) { show('title'); refreshTitle(); return; }
+  const key = mode === 'review' || theme !== 'all' || kind === 'count' ? null : rankKey(kind, lv.id, mode);
+  const char = MQ.hero.look(nick);
+  g = {
+    lv, mode, kind, key, theme, pool, p, nick, char, dist: 0, area: 0, hint: selHint, done: 0, shown: [], pausedMs: 0,
+    listen: selAsk === 'listen' && listenOk(),
+    rand: kind === 'daily' ? seededRandom(key) : Math.random,
+    ghost: key && p.best[key] ? p.best[key].trace : null, ghostArea: -1, trace: [],
+    newDex: 0, graduated: 0, perfect: 0,
+    score: 0, correct: 0, miss: 0, words: 0, missed: new Map(),
+    item: null, last: null, en: '', typed: '', pos: 0, hereMiss: 0, reveal: -1, hadMiss: false,
+    running: false, lock: true, end: 0, timer: null, combo: 0, maxCombo: 0,
+  };
+  MQ.sound.unlock();
+  show('game');
+  $('#stage').style.setProperty('--face', char.face || 'scaleX(-1)');
+  $('#runner').textContent = char.e;
+  $('#ghostRunner').textContent = char.e;
+  $('#ghost').classList.toggle('hidden', !g.ghost);
+  $('#ghostInfo').classList.toggle('hidden', !g.ghost);
+  $('#icon').textContent = ''; $('#ja').textContent = ''; $('#answer').innerHTML = '';
+  fx.clear();
+  $('#stage').classList.remove('fx-danger');
+  $('#stage').style.setProperty('--gap', 1);
+  $('#chaser').className = g.kind === 'count' ? 'hidden' : '';
+  $('#bar').parentElement.classList.toggle('hidden', g.kind !== 'count');
+  $('#obstacle').textContent = '';
+  renderStage(true);
+  updateGhost(0);
+  updateHud(lv.time);
+  countdown(3);
+}
+
+function countdown(n) {
+  const c = $('#count');
+  if (g.aborted) return;
+  MQ.sound.count(n === 0);
+  if (n === 0) {
+    c.classList.add('hidden');
+    g.running = true; g.lock = false;
+    g.startAt = performance.now();
+    g.end = g.startAt + (g.kind === 'count' ? 36e5 : g.lv.time * 1000);
+    g.timer = setInterval(tick, 100);
+    nextItem();
+    return;
+  }
+  c.classList.remove('hidden'); c.textContent = n;
+  const cur = g;
+  setTimeout(() => { if (g === cur && !g.aborted) countdown(n - 1); }, 700);
+}
+
+const TRACE_MS = 250;
+function tick() {
+  const left = Math.max(0, (g.end - performance.now()) / 1000);
+  const elapsed = (g.lv.time - left) * 1000;
+  const idx = Math.floor(elapsed / TRACE_MS);
+  while (g.trace.length <= idx) g.trace.push(g.dist);
+  updateHud(left);
+  updateGhost(elapsed);
+  if (left <= 0) finish();
+}
+
+function updateHud(left) {
+  const bar = $('#bar');
+  if (g.kind === 'count') {
+    $('#timeLabel').textContent = '問題';
+    $('#time').textContent = `${Math.min(g.done + 1, COUNT)}/${COUNT}`;
+    $('#timeUnit').textContent = '';
+    bar.style.width = (g.done / COUNT * 100) + '%';
+    bar.classList.remove('low');
+  } else if (left !== undefined) {
+    $('#timeLabel').textContent = 'のこり';
+    $('#timeUnit').textContent = '秒';
+    $('#time').textContent = Math.ceil(left);
+    bar.style.width = (left / g.lv.time * 100) + '%';
+    bar.classList.toggle('low', left <= 10);
+    updateChaser(left);
+  }
+  $('#score').textContent = g.score;
+  $('#words').textContent = g.words;
+  const c = $('#combo');
+  c.textContent = g.combo;
+  c.classList.remove('t1', 't2', 't3');
+  if (comboTier(g.combo)) c.classList.add('t' + comboTier(g.combo));
+}
+// 追っ手：のこり時間が減るほどランナーに近づき、のこり DANGER_SEC 秒で怒りだす
+function updateChaser(left) {
+  const st = $('#stage'), ch = $('#chaser');
+  st.style.setProperty('--gap', Math.min(1, Math.max(0, left / g.lv.time)));
+  const danger = g.running && left <= DANGER_SEC && left > 0;
+  st.classList.toggle('fx-danger', danger);
+  ch.classList.toggle('rage', danger);
+  if (danger && !g.raged) {
+    g.raged = true;
+    const c = fx.center(ch);
+    fx.text(c.x + 40, c.y - 40, 'ゴゴゴ…', { color: '#fca5a5', size: 28, life: 1200 });
+    fx.shake();
+  }
+}
+function bumpCombo() {
+  const c = $('#combo');
+  c.classList.remove('bump'); void c.offsetWidth; c.classList.add('bump');
+}
+
+// ゴースト：自己ベストのときの走り（TRACE_MS ごとの距離）を再生
+function ghostDist(elapsed) {
+  const tr = g.ghost;
+  return tr[Math.min(Math.floor(elapsed / TRACE_MS), tr.length - 1)] || 0;
+}
+function updateGhost(elapsed) {
+  if (!g.ghost) return;
+  const gd = ghostDist(elapsed), el = $('#ghost'), ga = Math.floor(gd / AREA_LEN);
+  el.style.visibility = ga === g.area ? 'visible' : 'hidden';
+  if (ga !== g.ghostArea) el.classList.add('warp');
+  el.style.setProperty('--p', (gd % AREA_LEN) / AREA_LEN);
+  if (ga !== g.ghostArea) { void el.offsetWidth; el.classList.remove('warp'); g.ghostArea = ga; }
+  const diff = g.dist - gd, info = $('#ghostInfo');
+  info.classList.toggle('ahead', diff >= 0);
+  info.classList.toggle('behind', diff < 0);
+  info.innerHTML = `👻 ベストの自分より <b>${diff >= 0 ? '+' : ''}${diff}m</b>`;
+}
+
+const fx = MQ.fx.attach($('#stage'));
+const DANGER_SEC = 10;
+function renderStage(newArea) {
+  const a = areaInfo(g.area);
+  const st = $('#stage'), pl = $('#player');
+  if (newArea) {
+    st.style.setProperty('--area-bg', a.bg);
+    $('#areaName').textContent = areaLabel(g.area);
+    $('#scenery').innerHTML = a.deco.map((e, i) =>
+      `<span style="left:${14 + i * 19}%;bottom:${i % 2 ? 40 : 18}px">${e}</span>`).join('');
+    pl.classList.add('warp');
+    if (!$('#obstacle').classList.contains('break')) $('#obstacle').textContent = a.obs;
+  }
+  const tier = comboTier(g.combo);
+  st.style.setProperty('--rp', (g.dist % AREA_LEN) / AREA_LEN);
+  [pl, st].forEach(el => { el.classList.remove('t1', 't2', 't3'); if (tier) el.classList.add('t' + tier); });
+  placeObstacle();
+  $('#runner').style.setProperty('--h', (10 + tier * 8) + 'px');
+  $('#dist').innerHTML = `歩はば <b>${stride()}m</b>・ゴールまで あと${AREA_LEN - (g.dist % AREA_LEN)}m`;
+  if (newArea) { void pl.offsetWidth; pl.classList.remove('warp'); }
+}
+// 障害物は、今の単語を打ち終わったときにランナーがいる位置に置く（エリアの終わりを越えるならゴールの前）
+function placeObstacle() {
+  if (!g.item) return;
+  let rest = 0;
+  for (const ch of g.en.slice(g.pos)) if (TYPABLE.test(ch) && ch !== ' ') rest++;
+  const q = (g.dist + rest * stride() - g.area * AREA_LEN) / AREA_LEN;
+  $('#obstacle').style.setProperty('--q', Math.max(0, Math.min(q, 1)));
+}
+function obstacleAnim(cls) {
+  const o = $('#obstacle');
+  o.classList.remove('hit', 'break', 'block'); void o.offsetWidth; o.classList.add(cls);
+}
+function runnerAnim(cls) {
+  const r = $('#runner');
+  r.classList.remove('hop', 'trip'); void r.offsetWidth; r.classList.add(cls);
+}
+// コンボ10ごとに歩はばが1mずつ伸びる（最大4m）
+const stride = () => 1 + comboTier(g.combo);
+function step() {
+  g.dist += stride();
+  runnerAnim('hop');
+  const area = Math.floor(g.dist / AREA_LEN);
+  if (area > g.area) {
+    g.area = area;
+    g.score += 100;
+    MQ.sound.area();
+    renderStage(true);
+    const b = $('#banner');
+    b.textContent = `${areaInfo(area).name}に到着！ +100`;
+    b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
+    const r = fx.center($('#player'));
+    fx.flash('rgba(255,255,255,.5)', 300);
+    fx.burst(r.x, r.y, { color: '#fde047', n: 24, speed: 0.4 });
+  } else {
+    renderStage(false);
+  }
+}
+
+// 出題：1回のゲームでは同じ問題を出さない（山札方式）。
+// ふつうの出題では苦手単語は最大3割まで、まだ単語帳にない単語を少し優先する
+const WEAK_SHARE = 0.3;
+function pickItem() {
+  g.used = g.used || new Set();
+  let cand = g.pool.filter(it => !g.used.has(it.en));
+  if (!cand.length) {
+    g.used.clear();
+    cand = g.pool.filter(it => it !== g.last || g.pool.length === 1);
+  }
+  let it;
+  if (g.kind === 'daily' || g.mode === 'review') {
+    it = weighted(cand, () => 1, g.rand);
+  } else {
+    const w = weakOf(g.p, g.lv.id), dex = dexOf(g.p, g.lv.id);
+    const weak = cand.filter(x => w[x.en]), rest = cand.filter(x => !w[x.en]);
+    g.served = g.served || 0; g.weakServed = g.weakServed || 0;
+    const room = g.weakServed < Math.ceil((g.served + 1) * WEAK_SHARE);
+    const useWeak = weak.length && (!rest.length || (room && g.rand() < WEAK_SHARE));
+    if (useWeak) { it = weighted(weak, x => MQ.review.weight(w, x.en), g.rand); g.weakServed++; }
+    else it = weighted(rest, x => dex[x.en] ? 1 : 2, g.rand);
+    g.served++;
+  }
+  g.used.add(it.en);
+  return it;
+}
+
+// おぼえ度（だんだんモード）：0=全部見える 1=1文字おき 2=最初の文字 3=なし
+const masteryOf = (p, lv) => (p.mastery || (p.mastery = {}))[lv] || (p.mastery[lv] = {});
+function hintLevel() {
+  if (g.hint === 'trace') return 0;
+  if (g.hint === 'first') return 2;
+  if (g.hint === 'none') return 3;
+  return masteryOf(g.p, g.lv.id)[g.item.en] || 0;
+}
+function shownFor(en, lvl) {
+  const out = [];
+  let k = 0;
+  for (const ch of en) {
+    if (ch === ' ') { k = 0; out.push(false); continue; }
+    out.push(TYPABLE.test(ch) && (lvl === 0 || (lvl === 1 && k % 2 === 0) || (lvl === 2 && k === 0)));
+    k++;
+  }
+  return out;
+}
+function renderMemo() {
+  const m = $('#memo');
+  if (g.hint !== 'grow') { m.innerHTML = ''; return; }
+  const st = masteryOf(g.p, g.lv.id)[g.item.en] || 0;
+  m.innerHTML = `<span>おぼえ度</span>${'★'.repeat(st)}${'☆'.repeat(3 - st)}`;
+}
+
+// 画面に出す答え（別解のどれか）を切りかえる。打ったところまでは引きつぐ
+function setAnswer(en) {
+  g.en = en;
+  g.shown = shownFor(en, hintLevel());
+  g.pos = posAfter(en, g.typed.length);
+}
+// 問題の日本語と絵。聞き取りでは、まちがえるまでかくす
+function renderPrompt() {
+  const hide = g.listen && !g.hadMiss && !g.lock;
+  $('#icon').textContent = hide ? '👂' : g.item.icon || '';
+  $('#ja').textContent = hide ? 'よく聞いて打とう' : g.item.ja;
+  $('#ja').classList.toggle('listen', hide);
+}
+
+function nextItem() {
+  g.item = pickItem(); g.last = g.item;
+  g.typed = ''; g.hereMiss = 0; g.reveal = -1; g.hadMiss = false;
+  setAnswer(g.item.en);
+  renderPrompt();
+  const o = $('#obstacle');
+  o.className = ''; o.textContent = areaInfo(g.area).obs;
+  placeObstacle();
+  renderMemo();
+  renderAnswer();
+  speak(g.item.en, g.lv.rate);
+}
+
+function charSpan(ch, i) {
+  let cls = 'c', txt = '&nbsp;';
+  if (i < g.pos) { cls += ' ok'; txt = esc(ch); }
+  else if (!TYPABLE.test(ch)) { cls += ' punct'; txt = esc(ch); }
+  else if (i === g.reveal || g.shown[i]) { cls += ' hint'; txt = esc(ch); }
+  if (i === g.pos) cls += ' cur';
+  return `<span class="${cls}">${txt}</span>`;
+}
+
+function renderAnswer(state) {
+  const en = g.en, words = en.split(' ');
+  let html = '', i = 0;
+  words.forEach((w, wi) => {
+    html += '<span class="word">';
+    for (const ch of w) html += charSpan(ch, i++);
+    html += '</span>';
+    if (wi < words.length - 1) html += `<span class="sp${i++ === g.pos ? ' cur' : ''}"></span>`;
+  });
+  const box = $('#answer');
+  box.className = 'answer' + (en.length > 18 ? ' long' : '') + (state ? ' ' + state : '');
+  box.innerHTML = html;
+}
+
+function markWeak(item) {
+  MQ.review.miss(weakOf(g.p, g.lv.id), item.en);
+  g.missed.set(item.en, item);
+}
+
+function complete() {
+  const perfect = !g.hadMiss, en = g.item.en;
+  g.words++;
+  if (perfect) g.perfect++;
+  g.score += 50 + (perfect ? 30 : 0);
+  g.lock = true;
+  renderPrompt();
+  MQ.sound.clear(perfect);
+  const d = dexOf(g.p, g.lv.id);
+  if (perfect && !g.shown.some(Boolean) && !d[en]) { d[en] = 1; g.newDex++; }
+  const w = weakOf(g.p, g.lv.id);
+  let grad = false;
+  if (g.hadMiss) markWeak(g.item);
+  else if (MQ.review.hit(w, en)) { grad = true; g.graduated++; }
+  let up = false;
+  if (g.hint === 'grow') {
+    const ms = masteryOf(g.p, g.lv.id), st = ms[en] || 0;
+    if (perfect && st < 3) { ms[en] = st + 1; up = true; }
+    if (!perfect && st > 0) ms[en] = st - 1;
+    renderMemo();
+  }
+  floatText(grad ? '苦手そつぎょう！ +80' : up ? `おぼえ度アップ！ ${perfect ? '+80' : '+50'}` : perfect ? 'パーフェクト！ +80' : '+50', perfect);
+  renderAnswer('done pop');
+  obstacleAnim('break');
+  const o = fx.center($('#obstacle')), color = perfect ? '#facc15' : '#67e8f9';
+  fx.burst(o.x, o.y, { color, n: perfect ? 30 : 18, speed: 0.4 });
+  fx.text(o.x, o.y - 40, perfect ? 'PERFECT!' : 'BREAK!', { color });
+  if (perfect && comboTier(g.combo) >= 2) fx.shake();
+  advance(450);
+}
+
+function pass() {
+  if (g.lock) return;
+  markWeak(g.item);
+  g.lock = true;
+  g.typed = keysOf(g.item.en);
+  setAnswer(g.item.en);
+  g.combo = 0;
+  renderPrompt();
+  updateHud();
+  renderStage(false);
+  MQ.sound.pass();
+  if (g.hint === 'grow') { masteryOf(g.p, g.lv.id)[g.item.en] = 0; renderMemo(); }
+  renderAnswer('passed');
+  obstacleAnim('block');
+  speak(g.item.en, g.lv.rate);
+  advance(1500);
+}
+
+// 次の問題へ（じっくり10問は10問目で終了）
+function advance(delay) {
+  g.done++;
+  updateHud();
+  const cur = g;
+  const go = () => {
+    if (g !== cur || !g.running) return;
+    if (g.paused) { setTimeout(go, 200); return; }
+    if (g.kind === 'count' && g.done >= COUNT) { finish(); return; }
+    g.lock = false;
+    nextItem();
+  };
+  setTimeout(go, delay);
+}
+
+function shake() {
+  const box = $('#answer');
+  box.classList.remove('shake'); void box.offsetWidth; box.classList.add('shake');
+}
+
+let imeTimer = null;
+function showIme() {
+  $('#ime').classList.remove('hidden');
+  clearTimeout(imeTimer);
+  imeTimer = setTimeout(() => $('#ime').classList.add('hidden'), 2500);
+}
+
+// 1キーの判定。見本か別解のどれかの続きなら正解（ちがう別解に進んだら、画面の答えをそれに切りかえる）
+function onTypeKey(key) {
+  const typed = g.typed + key.toLowerCase();
+  const fits = g.item.answers.filter(a => keysOf(a).startsWith(typed));
+  if (fits.length) {
+    if (!fits.includes(g.en)) setAnswer(fits[0]);
+    MQ.sound.key(g.combo, comboTier(g.combo));
+    g.combo++;
+    g.maxCombo = Math.max(g.maxCombo, g.combo);
+    if (g.combo % 10 === 0) { MQ.sound.comboUp(comboTier(g.combo)); bumpCombo(); }
+    g.score += g.shown[g.pos] || g.reveal === g.pos ? 5 : 10;
+    g.typed = typed; g.pos = posAfter(g.en, typed.length); g.correct++;
+    step();
+    obstacleAnim('hit');
+    const o = fx.center($('#obstacle'));
+    fx.burst(o.x - 10, o.y, { color: '#e2e8f0', n: 5, speed: 0.25, size: 2, life: 300 });
+    g.hereMiss = 0; g.reveal = -1;
+    if (g.pos >= g.en.length) { complete(); return; }
+  } else {
+    MQ.sound.miss();
+    g.combo = 0;
+    g.miss++; g.hereMiss++; g.hadMiss = true;
+    renderPrompt();
+    g.score = Math.max(0, g.score - 5);
+    if (g.hereMiss >= 3) g.reveal = g.pos;
+    shake();
+    runnerAnim('trip');
+    const o = fx.center($('#obstacle'));
+    fx.burst(o.x - 10, o.y, { color: '#ef4444', n: 8, speed: 0.25, size: 2, life: 350 });
+    renderStage(false);
+  }
+  renderAnswer();
+  updateHud();
+}
+
+// ---- きろく（共通部品 MQ.recordView。遊んだ日のカレンダーは地図）----
+const playNote = r => `${modeName(r.mode)}${r.listen ? '・聞き取り' : ''}${r.theme && r.theme !== 'all' ? '・' + r.theme : ''}${r.kind === 'daily' ? '・今日のチャレンジ' : r.kind === 'count' ? '・じっくり10問' : ''}${r.hint ? '・' + HINTS.find(h => h.id === r.hint).name : ''}`;
+function renderRecords() {
+  const p = curProfile();
+  MQ.recordView.render($('#recView'), {
+    name: curNick, game: GAME_ID, stages: LEVELS.map(l => ({ id: l.id, name: l.name })), stage: selected,
+    learnTitle: '単語帳（ヒントなし・ノーミスで打てた語）', learn: LEVELS.map(l => ({ label: l.name, got: l.items.filter(it => dexOf(p, l.id)[it.en]).length, total: l.items.length })),
+    weakTitle: '苦手な単語・文',
+    weak: st => { const lv = levelOf(st), w = weakOf(p, st); return lv.items.filter(it => w[it.en]).sort((a, b) => w[b.en] - w[a.en]).map(it => ({ q: it.en, a: it.ja, n: w[it.en], lv })); },
+    say: it => { MQ.sound.unlock(); speak(it.q, it.lv.rate); },
+  });
+}
+
+// ---- 中断 ----
+function pauseGame() {
+  if (!g || g.aborted || !visible('game')) return;
+  if (!g.running) { quitGame(); return; }
+  if (g.paused) return;
+  g.paused = true;
+  g.remain = g.end - performance.now();
+  g.pauseAt = performance.now();
+  clearInterval(g.timer);
+  MQ.speech.cancel();
+  $('#pause').classList.remove('hidden');
+}
+function resumeGame() {
+  if (!g || !g.paused) return;
+  g.paused = false;
+  g.pausedMs += performance.now() - g.pauseAt;
+  g.end = performance.now() + g.remain;
+  g.timer = setInterval(tick, 100);
+  $('#pause').classList.add('hidden');
+  if (g.item) speak(g.item.en, g.lv.rate);
+}
+function quitGame() {
+  g.aborted = true;
+  g.running = false;
+  g.paused = false;
+  clearInterval(g.timer);
+  $('#stage').classList.remove('fx-danger');
+  MQ.speech.cancel();
+  $('#pause').classList.add('hidden');
+  $('#count').classList.add('hidden');
+  save();
+  toTitle();
+}
+
+function finish() {
+  g.running = false;
+  clearInterval(g.timer);
+  $('#stage').classList.remove('fx-danger');
+  MQ.speech.cancel();
+  if (g.item && g.hadMiss && !g.lock) markWeak(g.item);
+  MQ.sound.end();
+  const p = g.p, st = p.stats;
+  MQ.series.touch(g.nick);
+  st.bestArea = Math.max(st.bestArea, g.area + 1);
+  st.maxCombo = Math.max(st.maxCombo, g.maxCombo);
+  st.bestScore = Math.max(st.bestScore, g.score);
+
+  const total = g.correct + g.miss;
+  const acc = total ? Math.round(g.correct / total * 100) : 0;
+  const news = [];
+  let rankText;
+  if (g.key) {
+    const entry = { nick: g.nick, score: g.score, words: g.words, acc, area: g.area + 1, time: MQ.ranking.stamp() };
+    const list = rankList(g.key);
+    const pos = MQ.ranking.add(list, entry);
+    lastEntry = entry; rankKind = g.kind; rankTab = g.lv.id; rankMode = g.mode;
+    const where = g.kind === 'daily' ? dailyLabel() : 'このレベル・モード';
+    rankText = pos >= 0 ? `${where}で ${pos + 1} 位（${list.length}回中）` : `${where}：ランキング圏外`;
+    let ghostText = '';
+    if (g.ghost) {
+      const diff = g.dist - g.ghost[g.ghost.length - 1];
+      ghostText = diff >= 0 ? `👻 ベストの自分に ${diff}m 差で勝ち！` : `👻 ベストの自分まで あと ${-diff}m`;
+    }
+    const prev = p.best[g.key];
+    if (!prev || g.score > prev.score) {
+      p.best[g.key] = { score: g.score, trace: g.trace };
+      news.push(`<p class="best">${prev ? '🏅 自己ベスト更新！' : '🏁 はじめての記録！次からこの走りがゴーストになります。'} ${ghostText}</p>`);
+    } else if (ghostText) {
+      news.push(`<p class="best">${ghostText}</p>`);
+    }
+  } else if (g.mode === 'review') {
+    rankText = '復習モード（ランキングには記録されません）';
+    const left = Object.keys(weakOf(p, g.lv.id)).length;
+    news.push(`<p class="best">✨ 苦手そつぎょう ${g.graduated}語　のこりの苦手 ${left}語</p>`);
+  } else if (g.kind === 'count') {
+    const sec = Math.round((performance.now() - g.startAt - g.pausedMs) / 1000);
+    rankText = `じっくり10問（ランキングには記録されません）　かかった時間 ${Math.floor(sec / 60)}分${sec % 60}秒`;
+  } else {
+    rankText = `テーマ練習「${g.theme}」（ランキングには記録されません）`;
+  }
+  if (g.hint === 'grow') {
+    const ms = masteryOf(p, g.lv.id), done = Object.values(ms).filter(v => v >= 3).length;
+    news.push(`<p>🌱 ヒントなしで打てるようになった単語：${done}語（${g.lv.name}）</p>`);
+  }
+  const days = MQ.history.days(g.nick), firstToday = !days[today()];
+  MQ.series.setSummary(g.nick, GAME_ID, `単語帳 ${dexCount(p)}語・ベスト ${st.bestScore}点・最高エリア${st.bestArea}`);
+  $('#resHero').innerHTML = MQ.hero.result(g.nick, { game: GAME_ID, stage: g.lv.id, solved: g.words, clean: g.perfect, conquered: g.graduated, found: bookMarks(p),
+    acc, score: g.score, note: playNote(g) });
+  if (firstToday) {
+    const st2 = MQ.history.streak(g.nick);
+    news.unshift(`<p class="chr">${st2 >= 2 ? `🔥 ${st2}日連続！` : '📅 今日のスタンプをゲット！'}　カレンダーは地図の「きろく」で見られます。</p>`);
+  }
+  if (g.newDex) news.push(`<p>📘 単語帳に新しく ${g.newDex}語 登録！（ぜんぶで ${dexCount(p)}語）</p>`);
+  save();
+
+  $('#resLevel').textContent = `レベル ${g.lv.name}・${modeName(g.mode)}${g.listen ? '・聞き取り' : ''}${g.theme !== 'all' ? '・' + g.theme : ''}・ヒント「${HINTS.find(h => h.id === g.hint).name}」${g.kind === 'count' ? '・じっくり10問' : ''}${g.kind === 'daily' ? '・' + dailyLabel() : ''} ／ ${g.nick}`;
+  $('#resScore').textContent = g.score;
+  $('#resRank').textContent = rankText;
+  $('#resNews').innerHTML = news.join('');
+  $('#resWords').textContent = g.words;
+  $('#resCorrect').textContent = g.correct;
+  $('#resCombo').textContent = g.maxCombo;
+  $('#resAcc').textContent = acc + '%';
+  $('#resArea').textContent = areaLabel(g.area);
+  const missed = [...g.missed.values()];
+  $('#resMissed').innerHTML = missed.length
+    ? missed.map((it, i) => `<li><button class="say" data-i="${i}">🔊</button><span class="en">${esc(it.en)}</span><span class="jj">${esc(it.ja)}</span></li>`).join('')
+    : '<li>ミスなし！すごい！</li>';
+  bind('#resMissed .say', b => speak(missed[b.dataset.i].en, g.lv.rate));
+  resultAt = performance.now();
+  show('result');
+}
+
+document.addEventListener('keydown', e => {
+  if (isImeKey(e)) {
+    if (g && g.running) showIme();
+    return;
+  }
+  if (visible('title')) {
+    if (e.key === 'Enter' && document.activeElement !== $('#nick') && curNick) { e.preventDefault(); startGame(); }
+    return;
+  }
+  if (visible('result')) {
+    if (e.key === 'Enter' && performance.now() - resultAt > 800) { e.preventDefault(); startGame(); }
+    return;
+  }
+  if (visible('game') && g && g.paused) {
+    if (e.key === 'Enter') { e.preventDefault(); resumeGame(); }
+    else if (e.key.length === 1) e.preventDefault();
+    return;
+  }
+  if (!visible('game') || !g || !g.running) return;
+  if (e.key === 'Enter') { e.preventDefault(); speak(g.item.en, g.lv.rate); return; }
+  if (e.key === 'Escape') { e.preventDefault(); pass(); return; }
+  if (e.key.length !== 1 || e.ctrlKey || e.metaKey || e.altKey) return;
+  e.preventDefault();
+  if (g.lock) return;
+  $('#ime').classList.add('hidden');
+  onTypeKey(e.key);
+});
+
+const toTitle = () => { show('title'); refreshTitle(); };
+$('#startBtn').onclick = startGame;
+$('#retryBtn').onclick = startGame;
+$('#backBtn').onclick = toTitle;
+$('#pauseBtn').onclick = e => { e.currentTarget.blur(); pauseGame(); };
+$('#resumeBtn').onclick = resumeGame;
+$('#quitBtn').onclick = quitGame;
+bind('.back', toTitle);
+bind('.menubtn', b => openScreen(b.dataset.go));
+
+{
+  const names = playerNames();
+  const first = MQ.series.last() || names[0];
+  if (first) selectPlayer(first);
+}
+$('#mapLink').href = MQ.ui.href('launcher');
+MQ.hero.register(GAME_ID, LEVELS.flatMap(l => [{ id: `${l.id}:half`, emoji: '📘', name: `${l.name}の単語帳 半分` }, { id: `${l.id}:full`, emoji: '🏅', name: `${l.name}の単語帳 ぜんぶ` }]));
+refreshTitle();
+MQ.speech.onChange(renderSelect);
+if (!curNick) $('#nick').focus();
+</script>
+</body>
+</html>

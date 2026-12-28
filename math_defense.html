@@ -1,0 +1,2955 @@
+<!DOCTYPE html>
+<!-- tools/build.py で生成。編集は src/ で行う -->
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>けいさんディフェンス｜まなびクエスト</title>
+<style>
+/* 全ゲーム共通の見た目：色、文字、ボタン、タブ、表、HUD、カウントダウン、中断画面、結果画面 */
+  :root {
+    --bg: #eef4ff; --card: #fff; --ink: #1e293b; --sub: #64748b;
+    --pri: #2563eb; --acc: #f97316; --ok: #16a34a; --ng: #dc2626; --line: #cbd5e1;
+    --padx: 36px; --pady: 22px;  /* .screen の内側の余白。上下のバーが同じ幅だけ外へ広がる */
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; background: var(--bg); color: var(--ink);
+    font-family: "BIZ UDPGothic", "Hiragino Maru Gothic ProN", "Meiryo", sans-serif;
+    line-height: 1.35;  /* 既定の行の高さはフォントごとに違い、Chromebook では縦に伸びるため決めておく */
+    display: flex; justify-content: center; align-items: flex-start;
+  }
+  #app { width: min(960px, 96vw); margin: 16px 0; }
+  /* プレイ中と結果のほかは、横長の画面を生かして広げる（中は .cols で2列） */
+  #app:not(:has(#game:not(.hidden), #result:not(.hidden))) { width: min(1280px, 96vw); }
+  .screen { background: var(--card); border-radius: 20px; padding: var(--pady) var(--padx); box-shadow: 0 8px 30px rgba(37,99,235,.12); }
+  .hidden { display: none !important; }
+  h1 { margin: 0 0 2px; font-size: 32px; color: var(--pri); letter-spacing: .05em; }
+  .lead { margin: 0 0 12px; color: var(--sub); }
+  h2 { font-size: 18px; margin: 18px 0 8px; }
+  .cols { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: 0 32px; align-items: start; }
+  .cols > div > h2:first-child, .cols > div > .optcols:first-child h2 { margin-top: 0; }
+  input[type=text] { font-size: 20px; padding: 8px 12px; border: 2px solid var(--line); border-radius: 10px; width: 260px; font-family: inherit; }
+  input[type=text]:focus { outline: none; border-color: var(--pri); }
+  .modes { display: flex; flex-wrap: wrap; gap: 8px; }
+  .mode { font-family: inherit; font-size: 16px; border: 3px solid var(--line); background: #f8fafc; border-radius: 999px; padding: 6px 14px; cursor: pointer; color: var(--ink); white-space: nowrap; }
+  .mode.sel { border-color: var(--pri); background: #dbeafe; font-weight: bold; }
+  .mode:disabled { opacity: .35; cursor: not-allowed; }
+  .tabs.sub .tab { font-size: 13px; padding: 4px 12px; }
+  .row { display: flex; align-items: center; gap: 20px; margin-top: 24px; flex-wrap: wrap; }
+  .btn { font-family: inherit; font-size: 22px; font-weight: bold; padding: 12px 36px; border: none; border-radius: 999px; background: var(--acc); color: #fff; cursor: pointer; box-shadow: 0 4px 0 #c2410c; }
+  .btn:active { transform: translateY(2px); box-shadow: 0 2px 0 #c2410c; }
+  .btn.sub { background: #e2e8f0; color: var(--ink); box-shadow: 0 4px 0 #94a3b8; }
+  .note { font-size: 13px; color: var(--sub); }
+  .tabs { display: flex; gap: 6px; margin-bottom: 8px; }
+  .tab { font-family: inherit; border: none; background: #e2e8f0; padding: 6px 14px; border-radius: 8px 8px 0 0; cursor: pointer; font-size: 15px; }
+  .tab.sel { background: var(--pri); color: #fff; }
+  table { width: 100%; border-collapse: collapse; font-size: 16px; }
+  th, td { padding: 6px 10px; border-bottom: 1px solid #e2e8f0; text-align: left; }
+  th { color: var(--sub); font-weight: normal; font-size: 14px; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.me td { background: #fff7ed; font-weight: bold; }
+  .hud { display: flex; justify-content: space-between; font-size: 18px; color: var(--sub); }
+  .hud b { font-size: 28px; color: var(--ink); font-variant-numeric: tabular-nums; display: inline-block; }
+  .bar { height: 10px; background: #e2e8f0; border-radius: 99px; margin: 10px 0 24px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--pri); width: 100%; transition: width .1s linear; }
+  .bar i.low { background: var(--ng); }
+  kbd { background: #f1f5f9; border: 1px solid var(--line); border-bottom-width: 3px; border-radius: 6px; padding: 1px 8px; font-family: inherit; }
+  #count { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 140px; font-weight: bold; color: var(--pri); background: rgba(255,255,255,.85); border-radius: 20px; }
+  .score { font-size: 72px; font-weight: bold; color: var(--acc); margin: 0; }
+  .rank { font-size: 24px; margin: 4px 0 20px; }
+  .stats { display: flex; justify-content: center; gap: 40px; font-size: 16px; color: var(--sub); }
+  .stats b { display: block; font-size: 28px; color: var(--ink); }
+  .missed { text-align: left; max-width: 640px; margin: 0 auto; }
+  .missed li { padding: 6px 0; border-bottom: 1px solid #e2e8f0; display: flex; align-items: center; gap: 12px; list-style: none; }
+  .missed .en { font-family: "Consolas", monospace; font-size: 20px; font-weight: bold; }
+  .missed .jj { color: var(--sub); flex: 1; }
+  .say { border: none; background: #dbeafe; border-radius: 8px; cursor: pointer; font-size: 18px; padding: 2px 8px; }
+  .news { margin: 0 auto 8px; max-width: 640px; text-align: left; }
+  .news p { margin: 6px 0; padding: 8px 14px; border-radius: 10px; background: #f5f3ff; font-size: 17px; }
+  .news p.best { background: #fff7ed; font-weight: bold; }
+  .news p.chr { background: #ecfdf5; font-weight: bold; }
+  .linkbtn { border: none; background: none; color: var(--sub); text-decoration: underline; cursor: pointer; font-size: 13px; font-family: inherit; }
+  .btn.small { font-size: 17px; padding: 8px 22px; }
+  .btn:disabled { opacity: .4; cursor: not-allowed; }
+  .pausebtn { position: relative; z-index: 5; font-family: inherit; font-size: 15px; border: none; background: #e2e8f0; border-radius: 99px; padding: 4px 14px; margin-left: 16px; cursor: pointer; color: var(--ink); }
+  .pausebtn:hover { background: #cbd5e1; }
+  #pause { position: absolute; inset: 0; background: rgba(15,23,42,.55); border-radius: 20px; display: flex; align-items: center; justify-content: center; z-index: 10; }
+  #pause .pbox { background: #fff; border-radius: 18px; padding: 28px 40px; text-align: center; }
+  #pause .pbox p.t { font-size: 26px; font-weight: bold; margin: 0 0 20px; }
+  #pause .pbox .row { justify-content: center; margin-top: 0; }
+  .mq-confirm { position: fixed; inset: 0; background: rgba(15,23,42,.55); display: flex; align-items: center; justify-content: center; z-index: 100; }
+  .mq-confirm .pbox { background: #fff; border-radius: 18px; padding: 24px 32px; max-width: 520px; text-align: center; box-shadow: 0 10px 40px rgba(0,0,0,.3); }
+  .mq-confirm .pbox p { font-size: 18px; line-height: 1.6; margin: 0 0 20px; }
+  .mq-confirm .pbox .row { display: flex; gap: 16px; justify-content: center; }
+  h3 { font-size: 16px; margin: 16px 0 4px; color: var(--sub); }
+  /* 学年段階などを選ぶカード */
+  .levels { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .level { border: 3px solid var(--line); background: #f8fafc; border-radius: 14px; padding: 10px 12px; cursor: pointer; text-align: left; font-family: inherit; color: var(--ink); }
+  .level b { display: block; font-size: 20px; margin-bottom: 2px; }
+  .level span { font-size: 13px; color: var(--sub); }
+  .level.sel { border-color: var(--pri); background: #dbeafe; }
+  .level:disabled { opacity: .45; cursor: not-allowed; }
+  .players { display: flex; gap: 8px; flex-wrap: wrap; }
+  .pchip { font-family: inherit; font-size: 18px; border: 3px solid var(--line); background: #f8fafc; border-radius: 999px; padding: 6px 18px 6px 10px; cursor: pointer; color: var(--ink); display: flex; align-items: center; gap: 6px; }
+  .pchip.sel { border-color: var(--pri); background: #dbeafe; font-weight: bold; }
+  .pchip.add { border-style: dashed; color: var(--sub); padding-left: 18px; }
+  .newplayer { display: flex; gap: 10px; align-items: center; margin-top: 12px; }
+  .prow { display: flex; align-items: center; gap: 16px; padding: 8px 0; border-bottom: 1px solid #e2e8f0; }
+  .prow b { font-size: 18px; min-width: 160px; }
+  .prow .note { flex: 1; }
+  .opts label { font-size: 18px; margin-right: 24px; }
+  /* 上のバー＝移動（もどる・メニュー）、下のバー＝その画面の主な操作。どちらもスクロールしても見える */
+  .topbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    margin: calc(-1 * var(--pady)) calc(-1 * var(--padx)) 12px; padding: 10px var(--padx); background: #fff;
+    border-bottom: 1px solid #e2e8f0; border-radius: 20px 20px 0 0; }
+  .topbar .spacer { flex: 1; }
+  .navbtn { font-family: inherit; font-size: 15px; border: none; background: #f1f5f9; border-radius: 99px; padding: 7px 14px;
+    cursor: pointer; color: var(--ink); text-decoration: none; white-space: nowrap; }
+  .navbtn:hover { background: #e2e8f0; }
+  .actionbar { position: sticky; bottom: 0; z-index: 20; display: flex; align-items: center; gap: 20px; flex-wrap: wrap;
+    margin: 18px calc(-1 * var(--padx)) calc(-1 * var(--pady)); padding: 12px var(--padx); background: #fff;
+    border-top: 1px solid #e2e8f0; border-radius: 0 0 20px 20px; }
+  .actionbar.center { justify-content: center; }
+  /* 演出（fx.js）：重ね描きのレイヤー、揺れ、危険を知らせる赤い縁 */
+  .fxlayer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 6; }
+  .fx-shake { animation: fxShake .28s; }
+  .fx-shake-big { animation: fxShake .5s; }
+  @keyframes fxShake { 20% { transform: translate(-6px, 3px); } 40% { transform: translate(5px, -4px); } 60% { transform: translate(-4px, 2px); } 80% { transform: translate(3px, -1px); } }
+  .fx-danger { animation: fxDanger 1s infinite; }
+  @keyframes fxDanger { 50% { box-shadow: inset 0 0 0 4px rgba(239,68,68,.9), inset 0 0 40px rgba(239,68,68,.55); } }
+  /* バトルの舞台：エリアの色の上に夜の暗さを重ねる */
+  .battlefield { position: relative; overflow: hidden; border-radius: 14px; color: #fff;
+    background: linear-gradient(rgba(2,6,23,.55), rgba(2,6,23,.8)), var(--area-bg, #334155); }
+  .battlefield::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 30px; background: linear-gradient(rgba(0,0,0,.15), rgba(0,0,0,.45)); }
+  .battlefield .tag { position: absolute; top: 8px; font-size: 14px; font-weight: bold; background: rgba(15,23,42,.7); color: #e2e8f0; padding: 3px 12px; border-radius: 99px; z-index: 5; border: 1px solid rgba(148,163,184,.35); }
+  /* バトルの部品：体力などの目もり（.segbar）、ウェーブの進み具合（.wavetrack）、大きな文字（.battle-banner） */
+  .segbar { display: inline-flex; gap: 4px; }
+  .segbar .seg { width: 34px; height: 16px; border-radius: 4px; background: linear-gradient(#94a3b8, #475569); box-shadow: inset 0 -3px 0 rgba(0,0,0,.25); }
+  .segbar.hp .seg { background: linear-gradient(#fb7185, #be123c); }
+  .segbar .seg.lost { background: #e2e8f0; box-shadow: inset 0 0 0 2px #cbd5e1; }
+  .segbar .seg.fix { animation: segFix .6s; }
+  @keyframes segFix { 40% { transform: scale(1.4); background: #4ade80; } }
+  .wavetrack { display: flex; gap: 4px; padding: 3px 8px; }
+  .wavetrack i { font-style: normal; font-size: 12px; padding: 1px 7px; border-radius: 99px; background: rgba(148,163,184,.25); color: #cbd5e1; }
+  .wavetrack i.done { background: rgba(74,222,128,.25); color: #86efac; }
+  .wavetrack i.now { background: #f97316; color: #fff; box-shadow: 0 0 10px #f97316; }
+  .battle-banner { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 38px; font-weight: 900; letter-spacing: .08em; color: #fff;
+    text-shadow: 0 0 14px rgba(249,115,22,.9), 0 2px 8px rgba(0,0,0,.6); opacity: 0; z-index: 7; pointer-events: none; }
+  .battle-banner.show { animation: battleBanner 1.4s ease-out; }
+  .battle-banner.boss { color: #fce7f3; text-shadow: 0 0 18px #db2777, 0 2px 8px rgba(0,0,0,.6); font-size: 46px; }
+  @keyframes battleBanner { 0% { opacity: 0; transform: scale(1.8); } 15% { opacity: 1; transform: scale(.95); } 30% { transform: scale(1); } 80% { opacity: 1; } 100% { opacity: 0; } }
+  .bump { animation: bump .4s ease-out; }
+  @keyframes bump { 30% { transform: scale(1.6); } }
+  @keyframes march { 50% { transform: translateY(-4px); } }
+  /* タイトル画面のエリアのカード、2列の選択、結果画面 */
+  .level small { display: block; margin-top: 4px; font-size: 13px; color: var(--acc); font-weight: bold; }
+  .areas { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+  .area { border: 3px solid var(--line); border-radius: 14px; padding: 10px; cursor: pointer; text-align: left; font-family: inherit; color: var(--ink); background: var(--bg-area, #f8fafc); }
+  .area b { display: block; font-size: 17px; }
+  .area .e { font-size: 26px; }
+  .area span { display: block; font-size: 12px; color: var(--sub); margin-top: 2px; }
+  .optcols { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 4fr); gap: 20px; }
+  .area.sel { border-color: var(--pri); box-shadow: 0 0 0 3px #bfdbfe; }
+  .clearmark { font-size: 30px; font-weight: bold; margin: 0; }
+  #result { text-align: center; }
+  .missed .q { font-size: 20px; flex: 1; }
+  .missed .a { font-size: 20px; font-weight: bold; color: var(--ok); }
+  .missed .y { font-size: 14px; color: var(--sub); min-width: 120px; text-align: right; }
+  /* シリーズ共通の主人公（hero.js）：地図のカード、結果画面の獲得、装備の枠の色は段階（t1〜t4） */
+  .hero-card, .hero-gain { display: flex; gap: 14px; align-items: center; background: linear-gradient(135deg, #1e1b4b, #312e81); color: #e0e7ff;
+    border-radius: 16px; padding: 12px 18px; box-shadow: 0 4px 0 #1e1b4b; text-align: left; }
+  .hero-gain { display: block; max-width: 640px; margin: 10px auto; }
+  .hero-gain p { margin: 4px 0; font-size: 15px; }
+  .hero-gain .note, .hero-card .note { color: #a5b4fc; }
+  .hero-gain .hero-up { color: #fde047; font-weight: bold; font-size: 18px; }
+  .hero-ava { font-size: 40px; filter: drop-shadow(0 0 8px rgba(165,180,252,.7)); }
+  .hero-gain .hero-ava { font-size: 28px; }
+  .hero-main { flex: 1; }
+  .hero-row { display: flex; gap: 10px; align-items: center; }
+  .hero-lv { font-weight: 900; color: #fde047; }
+  .hero-exp { margin-left: auto; font-weight: bold; color: #86efac; font-size: 18px; }
+  .hero-xp { height: 10px; border-radius: 99px; background: rgba(148,163,184,.3); overflow: hidden; margin: 6px 0; }
+  .hero-xp i { display: block; height: 100%; background: linear-gradient(90deg, #22d3ee, #a78bfa); }
+  .hero-gears { display: flex; gap: 6px; }
+  .hero-gear { width: 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; font-size: 20px;
+    background: rgba(15,23,42,.5); border: 2px dashed rgba(148,163,184,.5); color: #64748b; }
+  .hero-gear.t1 { border: 2px solid #b45309; }
+  .hero-gear.t2 { border: 2px solid #cbd5e1; }
+  .hero-gear.t3 { border: 2px solid #67e8f9; box-shadow: 0 0 8px #67e8f9; }
+  .hero-gear.t4 { border: 2px solid #fde047; box-shadow: 0 0 12px #fde047; }
+  /* 「きろく」画面（recordview.js）と地図の「きろく」：まとめの数字、学習の記録の棒、成長グラフ、苦手の一覧 */
+  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .tiles + .cols { margin-top: 16px; }
+  .tile { background: #f8fafc; border-radius: 14px; padding: 12px 16px; }
+  .tile span { font-size: 13px; color: var(--sub); }
+  .tile b { display: block; font-size: 30px; font-variant-numeric: tabular-nums; }
+  .learnrow { display: grid; grid-template-columns: 170px 1fr 70px; gap: 12px; align-items: center; margin: 6px 0; }
+  .learnbar { height: 14px; border-radius: 99px; background: #e2e8f0; overflow: hidden; }
+  .learnbar i { display: block; height: 100%; background: linear-gradient(90deg, #22c55e, #16a34a); }
+  .learnrow span { font-variant-numeric: tabular-nums; color: var(--sub); text-align: right; }
+  .chart { position: relative; }
+  .chart svg { width: 100%; height: auto; display: block; }
+  .chart .tip { position: absolute; pointer-events: none; background: #1e293b; color: #fff; font-size: 13px; padding: 6px 10px; border-radius: 8px; white-space: nowrap; transform: translate(-50%, -110%); }
+  .rv-weak { max-width: none; padding: 0; text-align: left; }
+  .rv-weak li { display: grid; grid-template-columns: auto minmax(0, 1.3fr) minmax(0, 1fr) 90px; gap: 12px; align-items: center; }
+  .rv-weak li .note { text-align: right; }
+  /* 縦に低い画面（ノートPC・拡大表示の Chromebook）では、文字と余白をつめて1画面に収める */
+  @media (max-height: 720px) {
+    :root { --padx: 28px; --pady: 14px; }
+    #app { margin: 8px 0; }
+    h1 { font-size: 26px; }
+    h2 { font-size: 15px; margin: 9px 0 5px; }
+    .lead { font-size: 14px; margin-bottom: 6px; }
+    .topbar { padding-top: 6px; padding-bottom: 6px; margin-bottom: 8px; }
+    .actionbar { padding-top: 7px; padding-bottom: 9px; margin-top: 8px; }
+    .actionbar .btn { padding: 8px 32px; }
+    .pchip { font-size: 16px; padding-top: 3px; padding-bottom: 3px; }
+    .mode { font-size: 15px; padding: 4px 13px; }
+    .level { padding: 7px 10px; }
+    .level b { font-size: 18px; }
+    .areas { gap: 7px; }
+    .area { padding: 4px 8px; }
+    .area .e { font-size: 18px; line-height: 1.2; }
+    .area b { font-size: 15px; }
+    .note { margin: 5px 0; }
+    .tiles + .cols { margin-top: 10px; }
+    .tile { padding: 6px 14px; }
+    .tile b { font-size: 24px; }
+  }
+  /* 幅がせまい画面では1列にもどす */
+  @media (max-width: 860px) {
+    .cols { grid-template-columns: minmax(0, 1fr); }
+    .cols > div + div { margin-top: 18px; }
+  }
+</style>
+<style>
+/* けいさんディフェンスの見た目 */
+  h1 { color: #ea580c; }
+  .area.locked { filter: grayscale(.8); opacity: .55; cursor: not-allowed; }
+  .area .stars, .stars { color: #f59e0b; letter-spacing: .1em; }
+  .area .stars { font-size: 16px; margin-top: 4px; }
+  #result .stars { font-size: 40px; margin: 0; }
+  ol.steps { font-size: 18px; line-height: 1.9; margin: 8px 0 12px; padding-left: 1.6em; text-align: left; }
+
+  #game { position: relative; text-align: center; }
+  .hud { align-items: center; }
+  .wallbox { font-size: 18px; color: var(--sub); display: flex; align-items: center; gap: 8px; }
+  .road { position: relative; flex: 1; max-width: 300px; height: 26px; margin: 0 12px; }
+  .road .bar { position: absolute; left: 22px; right: 22px; top: 11px; height: 6px; border-radius: 3px;
+    background: linear-gradient(90deg, #f97316 calc(var(--r, 0) * 100%), #e2e8f0 0); }
+  .road .k, .road .b { position: absolute; top: 0; font-size: 20px; line-height: 1; }
+  .road .k { left: 0; } .road .b { right: 0; }
+  .road.boss .b { animation: march .5s infinite; filter: drop-shadow(0 0 6px #db2777); }
+
+  #field { height: 300px; margin: 4px 0; }
+  #areaName { left: 12px; }
+  #danger { position: absolute; left: 11%; width: 13%; top: 0; bottom: 0; z-index: 1;
+    background: repeating-linear-gradient(-45deg, rgba(239,68,68,.22) 0 10px, rgba(239,68,68,.06) 10px 20px); border-right: 2px dashed rgba(248,113,113,.5); }
+  #castle { position: absolute; left: 0; top: 50%; transform: translateY(-50%); font-size: 84px; line-height: 1; z-index: 2; }
+  #castle .keep { display: inline-block; filter: drop-shadow(0 0 12px rgba(56,189,248,.35)); }
+  #castle.d1 .keep { filter: grayscale(.3) brightness(.85); }
+  #castle.d2 .keep { filter: grayscale(.6) brightness(.7); transform: rotate(-3deg); }
+  #castle.d3 .keep { filter: grayscale(1) brightness(.5); transform: rotate(-8deg) translateY(10px); }
+  #smoke { position: absolute; left: 30%; top: -24px; font-size: 30px; opacity: 0; }
+  #castle.d1 #smoke, #castle.d2 #smoke, #castle.d3 #smoke { opacity: .8; animation: smoke 2s infinite; }
+  @keyframes smoke { 50% { transform: translateY(-8px) scale(1.15); opacity: .4; } }
+  #castle.hit { animation: hit .4s; }
+  @keyframes hit { 25% { transform: translate(-6px, -50%) rotate(-4deg); } 75% { transform: translate(6px, -50%) rotate(4deg); } }
+  #cannon { position: absolute; left: 9.5%; top: calc(50% - 15px); width: 30px; height: 30px; z-index: 3; }
+  #cannon .base { position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #64748b, #0f172a); box-shadow: 0 0 0 2px #94a3b8; }
+  #cannon .barrel { position: absolute; left: 12px; top: 9px; width: 34px; height: 12px; border-radius: 3px 6px 6px 3px;
+    background: linear-gradient(#cbd5e1, #475569); transform-origin: 3px 6px; transform: rotate(var(--aim, 0deg)); transition: transform .1s; }
+  #cannon.fire .barrel { animation: recoil .18s; }
+  @keyframes recoil { 40% { transform: rotate(var(--aim, 0deg)) translateX(-7px); } }
+
+  /* 敵：4本の道を右から左へ。--lane は道、--p は進み具合（0〜1） */
+  .foe { position: absolute; top: calc(32px + var(--lane) * 66px); height: 60px; left: calc(14% + (1 - var(--p, 0)) * 54%);
+    display: flex; align-items: center; gap: 6px; z-index: 4; transition: left .12s linear; white-space: nowrap; }
+  .foe.enter { animation: foeIn .45s ease-out; }
+  @keyframes foeIn { from { transform: translateX(260px); opacity: 0; } }
+  .foe .face { display: inline-block; font-size: 38px; line-height: 1; filter: drop-shadow(0 0 8px rgba(248,113,113,.55)); animation: march .6s infinite; }
+  .foe.m .face { font-size: 46px; } .foe.l .face { font-size: 56px; }
+  .foe .card { background: rgba(248,250,252,.96); color: #0f172a; border-radius: 10px; padding: 3px 12px; font-size: 24px; font-weight: bold;
+    box-shadow: 0 2px 8px rgba(0,0,0,.4); display: inline-flex; align-items: center; gap: 8px; min-height: 40px; }
+  .foe .card small { font-size: 13px; color: #475569; font-weight: normal; font-family: inherit; }
+  .foe.weak .card { box-shadow: 0 0 0 3px #facc15, 0 0 14px #facc15; }
+  .foe.weak .face::after { content: '★'; font-size: 16px; color: #facc15; vertical-align: top; }
+  .foe.cracked .card { animation: crack .4s; box-shadow: 0 0 0 3px #fde047; }
+  @keyframes crack { 30% { transform: rotate(-3deg) scale(1.05); } }
+  .foe.hurt .face { animation: hurt .35s; }
+  @keyframes hurt { 30% { transform: translateX(18px); filter: brightness(2.5); } }
+  .foe.gone { opacity: 0; transform: scale(1.6) rotate(20deg); transition: opacity .3s, transform .3s; }
+  .foe.flee { opacity: 0; transform: translateX(300px); transition: opacity .5s, transform .5s ease-in; }
+  .foe.attack { left: 6% !important; opacity: 0; transition: left .3s ease-in, opacity .5s .2s; }
+
+  .foe.boss { top: 60px; left: 46%; height: auto; flex-direction: column; gap: 6px; transform: translateX(-50%); }
+  .foe.boss .face { font-size: 96px; }
+  .foe.boss .card { font-size: 28px; padding: 6px 16px; box-shadow: 0 0 0 3px #f472b6, 0 2px 12px rgba(0,0,0,.5); }
+  .foe.boss.attack { left: 10% !important; opacity: 1; }
+  .bossbar { display: flex; gap: 3px; }
+  .bossbar i { width: 30px; height: 9px; border-radius: 3px; background: #f472b6; box-shadow: 0 0 8px #f472b6; }
+  .bossbar i.lost { background: rgba(148,163,184,.35); box-shadow: none; }
+  .chargebar { width: 180px; height: 8px; border-radius: 4px; background: rgba(148,163,184,.35); overflow: hidden; }
+  .chargebar i { display: block; height: 100%; width: calc(var(--c, 0) * 100%); background: #fb923c; }
+  .foe.charging .chargebar i { background: #ef4444; }
+  .foe.charging .face { animation: charge .25s infinite; filter: drop-shadow(0 0 14px #ef4444); }
+  @keyframes charge { 50% { transform: scale(1.06); } }
+  #field.bossfight { box-shadow: inset 0 0 60px rgba(219,39,119,.35); }
+  #field.rage .foe.boss .face { filter: drop-shadow(0 0 16px #ef4444) hue-rotate(-20deg) saturate(1.6); }
+
+  .math { font-family: "Cambria Math", "Times New Roman", serif; }
+  .math i, .missed i { font-family: "Times New Roman", serif; }
+  .frac { display: inline-flex; flex-direction: column; vertical-align: middle; text-align: center; font-size: .8em; line-height: 1.1; margin: 0 .1em; }
+  .frac > span:first-child { border-bottom: 2px solid currentColor; padding: 0 .15em; }
+  .box { font-family: "BIZ UDPGothic", sans-serif; font-style: normal; }
+
+  #reveal { min-height: 27px; font-size: 20px; color: var(--ng); font-weight: bold; }
+  .answerarea { display: flex; justify-content: center; align-items: flex-start; gap: 20px; }
+  .anscol { flex: 1; max-width: 600px; }
+  .answerrow { display: flex; justify-content: center; align-items: center; gap: 12px; }
+  .ansbox { flex: 1; min-height: 56px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; font-size: 30px;
+    padding: 4px 14px; border: 3px solid var(--pri); border-radius: 12px; background: #fff; font-family: "Cambria Math", "Times New Roman", serif; cursor: default; }
+  .ansbox .ph { color: #94a3b8; font-size: 24px; font-family: inherit; }
+  .ansbox .caret { display: inline-block; width: 2px; height: 1.1em; margin-left: 3px; background: var(--pri); animation: caret 1s steps(1) infinite; }
+  @keyframes caret { 50% { opacity: 0; } }
+  .ansbox.sel .math { background: #bfdbfe; border-radius: 4px; }
+  .ansbox.shake { animation: shake .25s; border-color: var(--ng); }
+  .frac .hole { display: inline-block; min-width: .7em; min-height: 1em; border: 1px dashed currentColor; border-top: 0; }
+  .keypad { display: flex; gap: 6px; }
+  .keypad .main { display: grid; grid-template-columns: repeat(4, 50px); gap: 5px; }
+  .keypad .extra { display: grid; grid-template-rows: repeat(4, 32px); grid-auto-flow: column; gap: 5px; }
+  .keypad .key { height: 32px; min-width: 50px; padding: 0; border: 2px solid var(--line); border-radius: 8px; background: #f8fafc; color: #0f172a;
+    font: bold 18px/1 "Consolas", monospace; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 2px; }
+  .keypad .key:hover { border-color: var(--pri); }
+  .keypad .key:active { background: #dbeafe; }
+  .keypad .k-frac { font-size: 12px; } .keypad .k-frac .frac { font-size: 11px; line-height: 1; } .keypad .k-frac small { font: 11px inherit; font-family: sans-serif; }
+  .keypad .k-C, .keypad .k-BS { font-size: 14px; color: var(--sub); font-family: inherit; }
+  .keypad .k-Enter { background: var(--pri); border-color: var(--pri); color: #fff; font-size: 15px; font-family: inherit; }
+  .keypad .extra .key { background: #fef3c7; }
+  .keypad.off { opacity: .5; pointer-events: none; }
+  @keyframes shake { 25% { transform: translateX(-8px); } 75% { transform: translateX(8px); } }
+  .special { position: relative; width: 64px; height: 56px; border-radius: 14px; border: 3px solid var(--line); background: #f1f5f9; font-family: inherit;
+    font-size: 15px; color: var(--sub); cursor: not-allowed; overflow: hidden; }
+  .special .gauge { position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--g, 0) * 100%); background: linear-gradient(#a5f3fc, #22d3ee); transition: height .3s; }
+  .special b { position: relative; }
+  .special.ready { border-color: #06b6d4; color: #0f172a; cursor: pointer; animation: ready 1s infinite; }
+  @keyframes ready { 50% { box-shadow: 0 0 0 5px rgba(34,211,238,.45); } }
+  #msg { min-height: 27px; font-size: 20px; font-weight: bold; }
+  #msg.close { color: #d97706; }
+  #msg.syntax { color: var(--sub); }
+  #msg.ng { color: var(--ng); }
+  #msg.ok { color: var(--ok); }
+  #fmt { min-height: 24px; display: flex; gap: 8px; justify-content: center; }
+  #fmt span { font-size: 13px; color: var(--sub); background: #f1f5f9; border-radius: 99px; padding: 2px 10px; }
+  .help { font-size: 14px; color: var(--sub); margin-top: 4px; }
+  #intro { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(15,23,42,.55); z-index: 20; border-radius: 14px; }
+
+  table.howto td { font-size: 18px; }
+  table.howto td.math { font-size: 24px; }
+  #intro .pbox { background: #fff; border-radius: 18px; padding: 24px 40px; text-align: center; }
+  #intro .pbox p.t { font-size: 26px; font-weight: bold; margin: 0; }
+  @media (max-height: 720px) {
+    #app { margin: 4px 0; }
+    #game { padding-top: 10px; padding-bottom: 10px; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <section id="title" class="screen">
+    <nav class="topbar">
+      <a class="navbtn" id="mapLink" href="#">🗺 地図へ</a>
+      <span class="spacer"></span>
+      <button class="navbtn menubtn" data-go="rank">🏆 ランキング</button>
+      <button class="navbtn menubtn" data-go="howto">📝 遊び方</button>
+      <button class="navbtn menubtn" data-go="records">📅 きろく</button>
+      <button class="navbtn menubtn" data-go="settings">⚙️ せってい</button>
+    </nav>
+    <h1>けいさんディフェンス</h1>
+    <p class="lead">敵の式の答えを打つと、その敵に大砲が飛ぶ！ 解ける敵から倒して、お城を守ろう。</p>
+    <div class="cols">
+      <div>
+        <h2>プレイヤー</h2>
+        <div class="players" id="players"></div>
+        <div class="newplayer hidden" id="newPlayer">
+          <input type="text" id="nick" maxlength="12" placeholder="なまえを入力">
+          <button class="btn small" id="addPlayer">とうろく</button>
+          <button class="linkbtn" id="cancelNew">やめる</button>
+        </div>
+
+        <h2>学年</h2>
+        <div class="levels" id="stages"></div>
+      </div>
+      <div>
+        <h2>ステージ</h2>
+        <div class="areas" id="areas"></div>
+        <p class="note">ステージを押すとすぐ始まります。星を集めると次のステージが開きます。計算用紙を使ってかまいません。</p>
+      </div>
+    </div>
+
+    <div class="actionbar">
+      <button class="btn" id="startBtn">▶ つづきから</button>
+      <span class="note" id="startNote"></span>
+    </div>
+  </section>
+
+  <section id="rank" class="screen hidden">
+    <div class="topbar"><button class="navbtn back">← タイトルへ</button></div>
+    <h1 style="margin-bottom:16px">🏆 ランキング</h1>
+    <div class="tabs" id="rankTabs"></div>
+    <div id="rankTable"></div>
+  </section>
+
+  <section id="howto" class="screen hidden">
+    <div class="topbar"><button class="navbtn back">← タイトルへ</button></div>
+    <h1>📝 遊び方</h1>
+    <ol class="steps">
+      <li>敵はそれぞれ<b>式</b>を持っています。</li>
+      <li>どれかの式の<b>答えを打って Enter</b>。画面のテンキーを押して答えてもかまいません。</li>
+      <li>その答えの敵に、大砲の弾が飛んで倒せます。解ける敵から倒そう！</li>
+    </ol>
+    <p class="note">倒すと必殺ゲージがたまります。満タンになったら、入力欄が空のときに <kbd>Space</kbd> で必殺技。敵をまとめてふきとばします。</p>
+    <h2>答えの書き方</h2>
+    <p class="note">キーボードで打つか、画面のテンキーを押します。日本語入力がオンのままでも、そのまま打てます。</p>
+    <table class="howto">
+      <tr><th>答え</th><th>打ち方</th><th>表示</th></tr>
+      <tr><td>負の数</td><td><kbd>-12</kbd></td><td class="math" data-pretty="-12"></td></tr>
+      <tr><td>分数</td><td><kbd>3/4</kbd>（分子 / 分母 の順。テンキーの「分数」でも打てる）</td><td class="math" data-pretty="3/4"></td></tr>
+      <tr><td>帯分数</td><td><kbd>1 1/2</kbd>（間にスペース）</td><td class="math" data-pretty="1 1/2"></td></tr>
+      <tr><td>比</td><td><kbd>2:3</kbd></td><td class="math" data-pretty="2:3"></td></tr>
+      <tr><td>百分率</td><td><kbd>40</kbd> か <kbd>40%</kbd></td><td class="math" data-pretty="40%"></td></tr>
+      <tr><td>文字式</td><td><kbd>3x-2</kbd></td><td class="math" data-pretty="3x - 2"></td></tr>
+      <tr><td>累乗</td><td><kbd>x^2</kbd></td><td class="math" data-pretty="x^2"></td></tr>
+      <tr><td>方程式の解</td><td><kbd>x=4</kbd> か <kbd>4</kbd></td><td class="math" data-pretty="x = 4"></td></tr>
+    </table>
+    <p class="note">答えは、いちばん簡単な形で書きます。約分していない、かっこが残っている、同じ文字の項をまとめていない、などのときは「おしい！」と出ます。そのときは書き直せばだいじょうぶです。</p>
+  </section>
+
+  <section id="records" class="screen hidden">
+    <div class="topbar"><button class="navbtn back">← タイトルへ</button></div>
+    <h1>📅 きろく</h1>
+    <div id="recView"></div>
+  </section>
+
+  <section id="settings" class="screen hidden">
+    <div class="topbar"><button class="navbtn back">← タイトルへ</button></div>
+    <h1>⚙️ せってい</h1>
+    <h2>音と演出</h2>
+    <div class="opts">
+      <label><input type="checkbox" id="se" checked> 効果音</label>
+      <label><input type="checkbox" id="fx" checked> 派手な演出</label>
+    </div>
+    <h2>このゲームの記録</h2>
+    <div id="playerList"></div>
+    <p class="note">記録はこのPCのブラウザに保存されます。プレイヤーの削除・すべての記録の消去・バックアップは、冒険の地図の「せってい」で行えます。</p>
+    <button class="btn sub small" id="clearBtn">このゲームの記録をすべて消す</button>
+  </section>
+
+  <section id="game" class="screen hidden">
+    <div class="hud">
+      <div class="wallbox">城壁 <span id="wall" class="segbar"></span></div>
+      <div class="road" id="road"><i class="bar"></i><span class="k">🏰</span><span class="b" id="roadBoss"></span></div>
+      <div>コンボ <b id="combo">0</b></div>
+      <div>スコア <b id="score">0</b></div>
+    </div>
+    <div id="field" class="battlefield">
+      <div class="tag" id="areaName"></div>
+      <div id="danger"></div>
+      <div id="castle"><span class="keep">🏰</span><span id="smoke"></span></div>
+      <div id="cannon"><i class="barrel"></i><b class="base"></b></div>
+      <div id="foes"></div>
+      <div id="banner" class="battle-banner"></div>
+    </div>
+    <div id="reveal"></div>
+    <div class="answerarea">
+      <div class="anscol">
+        <div class="answerrow">
+          <div id="ans" class="ansbox" role="textbox" aria-label="答え"></div>
+          <button class="special" id="specialBtn" tabindex="-1" title="必殺技（入力欄が空のとき Space）"><span id="gauge" class="gauge"></span><b>必殺</b></button>
+        </div>
+        <div id="msg"></div>
+        <div id="fmt"></div>
+      </div>
+      <div id="pad" class="keypad"></div>
+    </div>
+    <div class="help"><kbd>Enter</kbd> うつ　<kbd>Space</kbd> 必殺（入力欄が空のとき）　<kbd>Esc</kbd> 中断<button class="pausebtn" id="pauseBtn">⏸ 中断</button></div>
+    <div id="pause" class="hidden">
+      <div class="pbox">
+        <p class="t">⏸ 一時停止中</p>
+        <div class="row">
+          <button class="btn" id="resumeBtn">つづける（Enter）</button>
+          <button class="btn sub" id="quitBtn">やめてタイトルへ</button>
+        </div>
+        <p class="note">やめた回はランキングと自己ベストには記録されません。苦手な問題は保存されます。</p>
+      </div>
+    </div>
+    <div id="intro" class="hidden">
+      <div class="pbox">
+        <p class="t">⚔️ 遊び方</p>
+        <ol class="steps">
+          <li>敵はそれぞれ<b>式</b>を持っている</li>
+          <li>どれかの式の<b>答えを打って Enter</b>（画面のテンキーでもOK）</li>
+          <li>その敵に<b>大砲の弾が飛ぶ</b>。解ける敵から倒そう！</li>
+        </ol>
+        <button class="btn" id="introBtn">はじめる（Enter）</button>
+      </div>
+    </div>
+    <div id="count" class="hidden"></div>
+  </section>
+
+  <section id="result" class="screen hidden">
+    <p class="note" id="resArea"></p>
+    <p class="clearmark" id="resClear"></p>
+    <p class="stars" id="resStars"></p>
+    <p class="score" id="resScore">0</p>
+    <p class="rank" id="resRank"></p>
+    <div class="news" id="resNews"></div>
+    <div id="resHero"></div>
+    <div class="stats">
+      <div>たおした敵<b id="resDefeated">0</b></div>
+      <div>一回で正解<b id="resAcc">0%</b></div>
+      <div>最大コンボ<b id="resCombo">0</b></div>
+      <div>とうたつ<b id="resReach">-</b></div>
+    </div>
+    <h2>復習しよう</h2>
+    <ul class="missed" id="resMissed"></ul>
+    <div class="actionbar center">
+      <button class="btn hidden" id="nextBtn">次のステージへ（Enter）</button>
+      <button class="btn" id="retryBtn">もう一度</button>
+      <button class="btn sub" id="backBtn">タイトルへ</button>
+    </div>
+  </section>
+
+</div>
+
+<script>
+// 全ゲーム共通の小さな道具。ほかの共通部品より先に読み込む
+window.MQ = window.MQ || {};
+MQ.util = (() => {
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const today = () => ymd(new Date());
+
+  // 連続で遊んだ日数（今日まだ遊んでいなければ昨日から数える）。days は { 'YYYY-MM-DD': ... }
+  function streak(days) {
+    days = days || {};
+    const d = new Date();
+    if (!days[ymd(d)]) d.setDate(d.getDate() - 1);
+    let n = 0;
+    while (days[ymd(d)]) { n++; d.setDate(d.getDate() - 1); }
+    return n;
+  }
+
+  // 文字列から決まる乱数（今日のチャレンジで全員に同じ順番を出すため）
+  function seededRandom(str) {
+    let a = 2166136261;
+    for (const c of str) { a ^= c.codePointAt(0); a = Math.imul(a, 16777619); }
+    a >>>= 0;
+    return () => {
+      a = a + 0x6D2B79F5 | 0;
+      let t = Math.imul(a ^ a >>> 15, 1 | a);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+
+  // 重み付きで1つ選ぶ
+  function weighted(list, weightOf, rand = Math.random) {
+    const ws = list.map(weightOf);
+    let r = rand() * ws.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < list.length; i++) { r -= ws[i]; if (r < 0) return list[i]; }
+    return list[list.length - 1];
+  }
+
+  // 日本語入力（IME）変換中のキーか
+  const isImeKey = e => e.isComposing || e.key === 'Process' || e.keyCode === 229;
+
+  return { esc, ymd, today, streak, seededRandom, weighted, isImeKey };
+})();
+</script>
+<script>
+// 保存（localStorage）。壊れたデータや保存失敗でも止まらず、既定値で続ける
+window.MQ = window.MQ || {};
+MQ.storage = {
+  // このシリーズの保存キーの一覧
+  keys() {
+    try { return Object.keys(localStorage).filter(k => k === 'manabi-quest-v1' || k.startsWith('manabi-quest.')); } catch (e) { return []; }
+  },
+  remove(key) { try { localStorage.removeItem(key); } catch (e) { } },
+  load(key) {
+    try { const v = JSON.parse(localStorage.getItem(key)); return v && typeof v === 'object' ? v : null; } catch (e) { return null; }
+  },
+  save(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch (e) { return false; }
+  },
+};
+
+// シリーズ共通：プレイヤー一覧（各ゲームの進み具合の一言を含む）・最後に選んだプレイヤー・設定。
+// 書き込みのたびに読み直すので、別タブで開いた別ゲームの変更を消さない
+MQ.series = (() => {
+  const KEY = 'manabi-quest-v1';
+  const DEFAULT_SETTINGS = { sound: true, se: true, fx: true };
+  const obj = v => v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  function read() {
+    const v = obj(MQ.storage.load(KEY));
+    const players = {};
+    Object.entries(obj(v.players)).forEach(([n, p]) => { p = obj(p); players[n] = { created: 0, lastPlayed: 0, ...p, games: obj(p.games) }; });
+    return { version: 1, players, last: players[v.last] ? v.last : null, settings: { ...DEFAULT_SETTINGS, ...obj(v.settings) } };
+  }
+  function update(fn) { const d = read(); fn(d); MQ.storage.save(KEY, d); }
+
+  return {
+    names: () => { const p = read().players; return Object.keys(p).sort((a, b) => p[b].lastPlayed - p[a].lastPlayed); },
+    has: name => !!read().players[name],
+    last: () => read().last,
+    add: name => update(d => { d.players[name] = d.players[name] || { created: Date.now(), lastPlayed: 0, games: {} }; d.last = name; }),
+    select: name => update(d => { if (d.players[name]) d.last = name; }),
+    touch: name => update(d => { if (d.players[name]) d.players[name].lastPlayed = Date.now(); }),
+    // ランチャーに出す、ゲームごとの進み具合の一言
+    summaries: name => { const p = read().players[name]; return p ? p.games : {}; },
+    setSummary: (name, gameId, text) => update(d => { const p = d.players[name]; if (!p) return; if (text) p.games[gameId] = { text, at: Date.now() }; else delete p.games[gameId]; }),
+    clearSummaries: gameId => update(d => Object.values(d.players).forEach(p => { delete p.games[gameId]; })),
+    remove: name => update(d => { delete d.players[name]; if (d.last === name) d.last = null; }),
+    clearPlayers: () => update(d => { d.players = {}; d.last = null; }),
+    setting: id => read().settings[id] !== false,
+    setSetting: (id, value) => update(d => { d.settings[id] = value; }),
+  };
+})();
+
+// ゲームごとの記録。fresh() が返す形を既定値とし、足りない項目は補う
+// migrate(古いデータ, 古い版) を渡すと、今の版のデータがないときに古い版から移す（移せたら古いキーは消す）。
+// migrate がなければ古い版は引き継がず、そのキーを消す
+MQ.gameStore = (gameId, version, fresh, migrate) => {
+  const keyOf = v => `manabi-quest.${gameId}-v${v}`;
+  const key = keyOf(version);
+  if (!migrate) for (let old = version - 1; old >= 1; old--) MQ.storage.remove(keyOf(old));
+  const fromOld = () => {
+    for (let old = version - 1; migrate && old >= 1; old--) {
+      const ov = MQ.storage.load(keyOf(old));
+      if (!ov) continue;
+      let v = null;
+      try { v = migrate(ov, old); } catch (e) { v = null; }
+      if (v) { MQ.storage.save(key, v); MQ.storage.remove(keyOf(old)); }
+      return v;
+    }
+    return null;
+  };
+  const load = () => {
+    const v = MQ.storage.load(key) || fromOld(), d = fresh();
+    if (v) Object.keys(d).forEach(k => { if (v[k] && typeof v[k] === typeof d[k]) d[k] = v[k]; });
+    return d;
+  };
+  return { key, fresh, load, save: data => MQ.storage.save(key, data) };
+};
+
+// すべてのゲームにまたがる記録の操作。ゲームの記録は { players: { 名前: … }, rankings: { キー: [{ nick, … }] } } の形にそろえる
+MQ.records = {
+  // 1つのゲームの記録 d から、name の記録とランキングを消す
+  removeFrom(d, name) {
+    if (d.players) delete d.players[name];
+    Object.values(d.rankings || {}).forEach(list => {
+      if (Array.isArray(list)) for (let i = list.length - 1; i >= 0; i--) if (list[i] && list[i].nick === name) list.splice(i, 1);
+    });
+  },
+  // すべてのゲームから name を消す
+  removePlayer(name) {
+    MQ.series.remove(name);
+    MQ.storage.keys().filter(k => k !== 'manabi-quest-v1').forEach(k => {
+      const d = MQ.storage.load(k);
+      if (d) { this.removeFrom(d, name); MQ.storage.save(k, d); }
+    });
+  },
+  clearAll() { MQ.storage.keys().forEach(k => { if (k !== 'manabi-quest-v1') MQ.storage.remove(k); }); MQ.series.clearPlayers(); },
+};
+
+// バックアップ：すべての記録を1つの JSON ファイルに書き出す・読み込む
+MQ.backup = {
+  APP: 'manabi_quest',
+  snapshot() {
+    const data = {};
+    MQ.storage.keys().forEach(k => { const v = MQ.storage.load(k); if (v) data[k] = v; });
+    return { app: this.APP, version: 1, exportedAt: new Date().toISOString(), data };
+  },
+  download() {
+    const json = JSON.stringify(this.snapshot(), null, 1);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+    a.download = `manabi_quest_backup_${MQ.util.today()}.json`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  },
+  // 書き出したファイルの中身（テキスト）で今の記録を置き換える。成功なら true、形が違えばエラーの文を返す
+  restore(text) {
+    let v;
+    try { v = JSON.parse(text); } catch (e) { return 'JSON として読めませんでした。'; }
+    if (!v || v.app !== this.APP || !v.data || typeof v.data !== 'object') return 'まなびクエストのバックアップファイルではありません。';
+    const keys = Object.keys(v.data).filter(k => k === 'manabi-quest-v1' || k.startsWith('manabi-quest.'));
+    if (!keys.length) return '記録が入っていません。';
+    MQ.storage.keys().forEach(k => MQ.storage.remove(k));
+    keys.forEach(k => MQ.storage.save(k, v.data[k]));
+    return true;
+  },
+};
+</script>
+<script>
+// 効果音（Web Audio でその場で合成）。設定「効果音」がオフなら鳴らさない
+window.MQ = window.MQ || {};
+MQ.sound = (() => {
+  let actx = null, master = null, echo = null, clickBuf = null;
+  const on = () => MQ.series.setting('se');
+
+  // 最初のユーザー操作のあとに呼ぶ（ブラウザは操作前の音を止めるため）
+  function unlock() {
+    try {
+      if (actx && actx.state === 'closed') actx = clickBuf = null; // 出力機器の切り替えなどで閉じたら作り直す
+      if (!actx) {
+        actx = new (window.AudioContext || window.webkitAudioContext)();
+        master = actx.createGain(); master.gain.value = 0.4;
+        master.connect(actx.createDynamicsCompressor()).connect(actx.destination);
+        echo = actx.createDelay(); echo.delayTime.value = 0.16;
+        const fb = actx.createGain(); fb.gain.value = 0.35;
+        const wet = actx.createGain(); wet.gain.value = 0.3;
+        echo.connect(fb).connect(echo);
+        echo.connect(wet).connect(master);
+      }
+      if (actx.state === 'suspended') actx.resume();
+    } catch (e) { actx = null; }
+    return actx;
+  }
+  // 鳴らせる状態なら開始時刻を返す。止まっている間に予約すると再開時にまとめて遅れて鳴るので、そのときは鳴らさない
+  const start = (delay = 0) => on() && unlock() && actx.state === 'running' ? actx.currentTime + delay : null;
+
+  function tone(f, t, dur, { type = 'sine', vol = 0.2, attack = 0.005, glideTo = null, wet = false } = {}) {
+    const o = actx.createOscillator(), gn = actx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f, t);
+    if (glideTo) o.frequency.exponentialRampToValueAtTime(glideTo, t + dur);
+    gn.gain.setValueAtTime(0, t);
+    gn.gain.linearRampToValueAtTime(vol, t + attack);
+    gn.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(gn).connect(master);
+    if (wet) gn.connect(echo);
+    o.start(t); o.stop(t + dur + 0.05);
+  }
+  function bell(f, t, dur, vol) {
+    tone(f, t, dur, { vol });
+    tone(f * 2, t, dur * 0.6, { vol: vol * 0.3 });
+    tone(f * 3, t, dur * 0.3, { vol: vol * 0.1 });
+  }
+  // ペンタトニック（ド レ ミ ソ ラ）で step 段上の音
+  const PENTA = [0, 2, 4, 7, 9];
+  const penta = step => 523.25 * Math.pow(2, (PENTA[step % 5] + 12 * Math.floor(step / 5)) / 12);
+
+  // メカニカルキー風：押し込みの「カチ」＋戻りの「ッ」＋低い胴鳴り
+  function click(t) {
+    if (!clickBuf) {
+      clickBuf = actx.createBuffer(1, Math.floor(actx.sampleRate * 0.012), actx.sampleRate);
+      const d = clickBuf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 6);
+    }
+    const snap = (when, gain, hp) => {
+      const src = actx.createBufferSource(), f = actx.createBiquadFilter(), gn = actx.createGain();
+      src.buffer = clickBuf;
+      f.type = 'highpass'; f.frequency.value = hp;
+      gn.gain.value = gain;
+      src.connect(f).connect(gn).connect(master);
+      src.start(when);
+    };
+    snap(t, 2.6, 1800);
+    snap(t + 0.014, 1.2, 2800);
+    tone(2400, t, 0.008, { type: 'square', vol: 0.08, attack: 0.0005, glideTo: 1200 });
+    tone(170, t, 0.05, { vol: 0.35, attack: 0.001, glideTo: 80 });
+  }
+
+  return {
+    unlock,
+    // 正しく打てた音。combo で音程が上がり、tier（0〜3）で音色が重なる
+    key(combo, tier) {
+      const t = start(); if (t === null) return;
+      const f = penta(combo % 10), vol = 0.26 - (combo % 10) * 0.008, wet = tier >= 3;
+      click(t);
+      tone(f, t + 0.01, 0.1 + tier * 0.04, { type: 'triangle', vol: vol * 0.8, attack: 0.002, wet });
+      if (tier >= 1) tone(f * 2, t, 0.1 + tier * 0.03, { vol: vol * 0.35, wet });
+      if (tier >= 2) tone(f * 1.5, t + 0.015, 0.2, { vol: vol * 0.4, wet });
+    },
+    comboUp(tier) {
+      const t = start(0.05); if (t === null) return;
+      const base = [659.25, 783.99, 1046.5][tier - 1] || 1046.5;
+      [1, 1.25, 1.5, 2].forEach((m, i) => bell(base * m, t + i * 0.045, 0.45, 0.07));
+    },
+    miss() {
+      const t = start(); if (t === null) return;
+      tone(200, t, 0.16, { type: 'triangle', vol: 0.22, glideTo: 120 });
+    },
+    clear(perfect) {
+      const t = start(0.04); if (t === null) return;
+      [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => bell(f, t + i * 0.06, 0.7, 0.13));
+      if (perfect) [1318.5, 1568, 2093].forEach((f, i) => bell(f, t + 0.26 + i * 0.05, 0.5, 0.06));
+    },
+    pass() {
+      const t = start(); if (t === null) return;
+      bell(392, t, 0.3, 0.1); bell(329.6, t + 0.12, 0.4, 0.1);
+    },
+    count(go) {
+      const t = start(); if (t === null) return;
+      bell(go ? 1046.5 : 523.25, t, go ? 0.5 : 0.2, 0.12);
+    },
+    area() {
+      const t = start(0.05); if (t === null) return;
+      [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(f, t + i * 0.08, 0.15, { type: 'square', vol: 0.05 }));
+      [783.99, 1046.5, 1318.5].forEach(f => bell(f, t + 0.34, 1.2, 0.09));
+      tone(1568, t + 0.34, 0.8, { vol: 0.04, wet: true });
+    },
+    end() {
+      const t = start(); if (t === null) return;
+      [392, 523.25, 659.25, 783.99].forEach(f => bell(f, t, 1.2, 0.08));
+    },
+  };
+})();
+</script>
+<script>
+// ランキング（スコアの高い順、同点は正確さの高い順）
+window.MQ = window.MQ || {};
+MQ.ranking = {
+  // list に entry を加えて並べ直し、limit 件に切る。entry の順位（0始まり、圏外は -1）を返す
+  add(list, entry, limit = 100) {
+    list.push(entry);
+    list.sort((a, b) => b.score - a.score || (b.acc || 0) - (a.acc || 0));
+    if (list.length > limit) list.length = limit;
+    return list.indexOf(entry);
+  },
+  // 表示用の日時 "M/D H:MM"
+  stamp(d = new Date()) { return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; },
+};
+</script>
+<script>
+// 苦手の記録。weak は { 問題ID: 苦手度 }
+window.MQ = window.MQ || {};
+MQ.review = {
+  // まちがえた・パスした：苦手度を上げる
+  miss(weak, id) { weak[id] = (weak[id] || 0) + 1; },
+  // ノーミスで正解：苦手度を下げる。0 になったら（苦手そつぎょう）true
+  hit(weak, id) {
+    if (!weak[id]) return false;
+    if (--weak[id] > 0) return false;
+    delete weak[id];
+    return true;
+  },
+  // 出題の重み：苦手度が高いほど出やすい（上限あり）
+  weight: (weak, id, cap = 3) => 1 + Math.min(weak[id] || 0, cap),
+};
+</script>
+<script>
+// 画面まわりの共通の道具。画面は class="screen" の要素で、表示中の1つ以外に hidden を付ける
+window.MQ = window.MQ || {};
+MQ.ui = (() => {
+  const $ = s => document.querySelector(s);
+  const show = id => { document.querySelectorAll('.screen').forEach(el => el.classList.toggle('hidden', el.id !== id)); window.scrollTo(0, 0); };
+  const visible = id => { const el = document.getElementById(id); return !!el && !el.classList.contains('hidden'); };
+  // sel に合うボタンすべてに、クリックで fn(ボタン) を割り当てる
+  const bind = (sel, fn) => document.querySelectorAll(sel).forEach(b => b.onclick = () => fn(b));
+  // ランチャー（'launcher'）やゲーム（ゲームID）へのリンク先。dist では同じフォルダ、src を直接開いたときは src の中を指す
+  function href(target) {
+    const built = !document.querySelector('script[src]');
+    if (built) return target === 'launcher' ? 'index.html' : `${target}.html`;
+    const url = location.href, i = url.lastIndexOf('/src/');
+    const base = i >= 0 ? url.slice(0, i + 5) : './';
+    return base + (target === 'launcher' ? 'launcher/index.html' : `games/${target}/index.html`);
+  }
+  // ページ内の確認画面（confirm() の代わり。埋め込み先で confirm() が使えなくても動く）。
+  // 「はい」で onYes、「やめる」・Esc・外側のクリックで onNo を呼ぶ
+  function confirm(text, onYes, onNo) {
+    const box = document.createElement('div');
+    box.className = 'mq-confirm';
+    box.setAttribute('role', 'alertdialog');
+    box.innerHTML = '<div class="pbox"><p></p><div class="row"><button class="btn small sub no">やめる</button><button class="btn small yes">はい</button></div></div>';
+    box.querySelector('p').textContent = text;
+    const close = fn => { document.removeEventListener('keydown', onKey, true); box.remove(); if (fn) fn(); };
+    // 開いている間は、キーをゲーム側に渡さない（ボタンの Enter・Space・Tab はそのまま効く）
+    const onKey = e => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); close(onNo); } };
+    box.querySelector('.yes').onclick = () => close(onYes);
+    box.querySelector('.no').onclick = () => close(onNo);
+    box.onclick = e => { if (e.target === box) close(onNo); };
+    document.addEventListener('keydown', onKey, true);
+    document.body.appendChild(box);
+    box.querySelector('.no').focus();
+  }
+  // Esc：表示中の画面の上のバーに「もどる」があれば押す
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    const back = document.querySelector('.screen:not(.hidden) .topbar .back');
+    if (back) { e.preventDefault(); back.click(); }
+  });
+  return { $, show, visible, bind, href, confirm };
+})();
+</script>
+<script>
+// プレイヤー選択（名前のボタン列と新規登録欄）。label(名前) はボタンの中身の HTML。#players・#newPlayer・#nick・#addPlayer・#cancelNew を使う
+window.MQ = window.MQ || {};
+MQ.playerPicker = ({ current, onChange, label = n => MQ.util.esc(n) }) => {
+  const { $, bind } = MQ.ui, { esc } = MQ.util;
+  let adding = false;
+
+  function render() {
+    const names = MQ.series.names(), cur = current();
+    $('#players').innerHTML = names.map(n =>
+      `<button class="pchip${n === cur ? ' sel' : ''}" data-name="${esc(n)}">${label(n)}</button>`).join('') +
+      '<button class="pchip add" id="addChip">＋ あたらしいプレイヤー</button>';
+    bind('.pchip[data-name]', b => { adding = false; onChange(b.dataset.name, false); });
+    $('#addChip').onclick = () => { adding = true; render(); $('#nick').focus(); };
+    $('#newPlayer').classList.toggle('hidden', !(adding || !names.length));
+    $('#cancelNew').classList.toggle('hidden', !names.length);
+  }
+  function add() {
+    const name = $('#nick').value.trim().slice(0, 12);
+    if (!name) { $('#nick').focus(); return; }
+    MQ.series.add(name);
+    $('#nick').value = '';
+    adding = false;
+    onChange(name, true);
+  }
+  $('#addPlayer').onclick = add;
+  $('#cancelNew').onclick = () => { adding = false; $('#nick').value = ''; render(); };
+  $('#nick').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !MQ.util.isImeKey(e)) { e.preventDefault(); e.stopPropagation(); add(); }
+  });
+  return { render };
+};
+</script>
+<script>
+// ゲームのタイトル周りの共通部品：記録の読み書きとプロフィール、選んだ項目の保存、選択ボタン、タブ、ランキング表、せってい画面。
+// storage.js・ui.js の後に読み込む
+window.MQ = window.MQ || {};
+MQ.gameKit = (() => {
+  const { $, bind } = MQ.ui, { esc } = MQ.util;
+  const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+
+  // ゲームの記録（MQ.gameStore）。プロフィールは maps の項目をオブジェクトに、stats を既定値で補う
+  function data(STORE, { maps = [], stats = {} } = {}) {
+    let store = STORE.load();
+    return {
+      get store() { return store; },
+      save: () => STORE.save(store),
+      // このゲームの記録をすべて消す
+      reset() { store = STORE.fresh(); STORE.save(store); },
+      profileOf(nick, create) {
+        let p = store.players[nick];
+        if (!p || typeof p !== 'object') { p = {}; if (create) store.players[nick] = p; }
+        [...maps, 'prefs'].forEach(k => { p[k] = obj(p[k]); });
+        p.stats = { ...stats, ...obj(p.stats) };
+        return p;
+      },
+      rankList: key => (store.rankings[key] = Array.isArray(store.rankings[key]) ? store.rankings[key] : []),
+    };
+  }
+
+  // プレイヤーごとに覚えておく選択。fields = [{ key, get(), set(値), ok(値), def }]（前の項目に合うかを見るものは後ろに置く）。
+  // 覚えた値が使えないとき、def があればそれにもどし、なければ今の選択のままにする
+  function prefs(fields) {
+    return {
+      apply(pr) {
+        pr = obj(pr);
+        fields.forEach(f => { if (pr[f.key] !== undefined && f.ok(pr[f.key])) f.set(pr[f.key]); else if (f.def !== undefined) f.set(f.def); });
+      },
+      collect: () => Object.fromEntries(fields.map(f => [f.key, f.get()])),
+    };
+  }
+
+  // 選択ボタンの列（class="mode"、data-<attr>）。list = [{ id, name, off }]
+  function choices(sel, list, cur, attr, onPick) {
+    $(sel).innerHTML = list.map(x => `<button class="mode${x.id === cur ? ' sel' : ''}" data-${attr}="${esc(x.id)}"${x.off ? ' disabled' : ''}>${x.name}</button>`).join('');
+    bind(`${sel} .mode`, b => onPick(b.dataset[attr]));
+  }
+
+  // タブの列（class="tab"、data-<attr>）。list = [{ id, name }]
+  function tabs(sel, list, cur, onPick, attr = 'id') {
+    $(sel).innerHTML = list.map(x => `<button class="tab${x.id === cur ? ' sel' : ''}" data-${attr}="${esc(x.id)}">${x.name}</button>`).join('');
+    bind(`${sel} .tab`, b => onPick(b.dataset[attr]));
+  }
+
+  // ランキング表（上位10件）。cols = [[見出し, 行 => HTML, 数字なら true]]。順位・なまえ・日時は共通
+  function rankTable(sel, list, me, cols) {
+    list = list.slice(0, 10);
+    $(sel).innerHTML = list.length
+      ? `<table><tr><th>順位</th><th>なまえ</th>${cols.map(c => `<th>${c[0]}</th>`).join('')}<th>日時</th></tr>` +
+        list.map((r, i) => `<tr class="${r === me ? 'me' : ''}"><td>${i + 1}</td><td>${esc(r.nick)}</td>` +
+          cols.map(c => `<td${c[2] ? ' class="num"' : ''}>${c[1](r)}</td>`).join('') + `<td>${esc(r.time)}</td></tr>`).join('') + '</table>'
+      : '<p class="note">まだ記録がありません。</p>';
+  }
+
+  // せってい画面：効果音などの切りかえ（#se・#fx・#sound のうちあるもの）、プレイヤーごとの「このゲームの記録を消す」、#clearBtn（すべて消す）。
+  // opt = { data, gameId, name: ゲーム名, what: 消える記録の説明, who(名前) => HTML, note(プロフィール) => 文, onCleared(名前 | null) }
+  function settings({ data: D, gameId, name, what, who = esc, note, onCleared = () => {} }) {
+    const ids = ['sound', 'se', 'fx'].filter(id => document.getElementById(id));
+    ids.forEach(id => { $('#' + id).onchange = () => MQ.series.setSetting(id, $('#' + id).checked); });
+    function render() {
+      ids.forEach(id => { $('#' + id).checked = MQ.series.setting(id); });
+      const names = MQ.series.names();
+      $('#playerList').innerHTML = names.length ? names.map(n =>
+        `<div class="prow"><b>${who(n)}</b><span class="note">${note(D.profileOf(n))}</span>` +
+        `<button class="linkbtn" data-del="${esc(n)}">このゲームの記録を消す</button></div>`).join('') : '<p class="note">プレイヤーはまだいません。</p>';
+      bind('[data-del]', b => {
+        const n = b.dataset.del;
+        MQ.ui.confirm(`「${n}」の${name}の記録（${what}）を消しますか？プレイヤーは残ります。`, () => {
+          MQ.records.removeFrom(D.store, n);
+          MQ.series.setSummary(n, gameId, null);
+          D.save();
+          onCleared(n);
+          render();
+        });
+      });
+    }
+    $('#clearBtn').onclick = () => MQ.ui.confirm(`${name}の記録（${what}）をすべて消しますか？プレイヤーは残ります。`, () => {
+      D.reset();
+      MQ.series.clearSummaries(gameId);
+      onCleared(null);
+      render();
+    });
+    return { render };
+  }
+
+  return { data, prefs, choices, tabs, rankTable, settings };
+})();
+</script>
+<script>
+// 演出（Canvas の重ね描き）：弾、火花、浮き上がる文字、揺れ、フラッシュ。設定「派手な演出」がオフなら控えめにする。
+// 演出は見た目だけ。ゲームの進行は演出の終わりを待たない
+window.MQ = window.MQ || {};
+MQ.fx = (() => {
+  const full = () => MQ.series.setting('fx');
+
+  // container（position: relative の要素）に重ねるレイヤーを作る
+  function attach(container) {
+    const cv = document.createElement('canvas');
+    cv.className = 'fxlayer';
+    container.appendChild(cv);
+    let ctx = null;
+    try { ctx = cv.getContext('2d'); } catch (e) { ctx = null; }
+    let items = [], raf = 0, last = 0, w = 0, h = 0;
+
+    function fit() {
+      const r = container.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+      if (r.width === w && r.height === h) return;
+      w = r.width; h = r.height;
+      cv.width = Math.max(1, Math.round(w * dpr)); cv.height = Math.max(1, Math.round(h * dpr));
+      if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    function loop(t) {
+      const dt = Math.min(50, last ? t - last : 16); last = t;
+      fit();
+      ctx.clearRect(0, 0, w, h);
+      items = items.filter(it => { it.age += dt; return it.draw(it, dt) !== false && it.age < it.life; });
+      raf = items.length ? requestAnimationFrame(loop) : 0;
+      if (!raf) { last = 0; ctx.clearRect(0, 0, w, h); }
+    }
+    function add(it) {
+      if (!ctx) return;
+      items.push({ age: 0, ...it });
+      if (!raf) raf = requestAnimationFrame(loop);
+    }
+
+    // 子要素の中心（container からの座標）
+    function center(el) {
+      const a = container.getBoundingClientRect(), b = el.getBoundingClientRect();
+      return { x: b.left - a.left + b.width / 2, y: b.top - a.top + b.height / 2 };
+    }
+    // 火花：x, y から n 個の粒が飛び散る
+    function burst(x, y, { color = '#fde047', n = 18, speed = 0.35, size = 3, life = 550 } = {}) {
+      const k = full() ? n : Math.ceil(n / 4);
+      for (let i = 0; i < k; i++) {
+        const a = Math.random() * Math.PI * 2, v = speed * (0.4 + Math.random() * 0.8);
+        add({ life: life * (0.6 + Math.random() * 0.4), x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 0.08, s: size * (0.6 + Math.random() * 0.8),
+          draw(p, dt) {
+            p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 0.0006 * dt;
+            ctx.globalAlpha = 1 - p.age / p.life;
+            ctx.fillStyle = color;
+            ctx.beginPath(); ctx.arc(p.x, p.y, p.s, 0, Math.PI * 2); ctx.fill();
+            ctx.globalAlpha = 1;
+          } });
+      }
+    }
+    // 浮き上がる文字（ダメージや得点）
+    function text(x, y, str, { color = '#fff', size = 26, life = 900 } = {}) {
+      add({ life, draw(p) {
+        const k = p.age / p.life, s = size * (k < 0.15 ? 0.7 + k * 3 : 1.15 - k * 0.15);
+        ctx.globalAlpha = Math.min(1, 2.2 - k * 2.2);
+        ctx.font = `900 ${s}px "BIZ UDPGothic", "Meiryo", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(15,23,42,.85)';
+        ctx.strokeText(str, x, y - k * 40);
+        ctx.fillStyle = color; ctx.fillText(str, x, y - k * 40);
+        ctx.globalAlpha = 1;
+      } });
+    }
+    // 弾：(x1, y1) から (x2, y2) へ。着いたら onHit。bounce なら はね返る
+    function shot(x1, y1, x2, y2, { color = '#67e8f9', size = 6, ms = 180, onHit = null, bounce = false } = {}) {
+      let hit = false;
+      const fire = () => { if (!hit) { hit = true; if (onHit) onHit(); } };
+      if (!ctx) { setTimeout(fire, ms); return; }
+      add({ life: ms + (bounce ? 320 : 0), trail: [], draw(p) {
+        let x, y;
+        if (p.age < ms) { const k = p.age / ms; x = x1 + (x2 - x1) * k; y = y1 + (y2 - y1) * k - Math.sin(k * Math.PI) * 18; }
+        else { fire(); if (!bounce) return false; const k = (p.age - ms) / 320; x = x2 + 60 * k; y = y2 - 70 * k + 90 * k * k; }
+        p.trail.push([x, y]); if (p.trail.length > (full() ? 10 : 3)) p.trail.shift();
+        p.trail.forEach(([tx, ty], i) => {
+          ctx.globalAlpha = (i + 1) / p.trail.length * 0.5;
+          ctx.fillStyle = color;
+          ctx.beginPath(); ctx.arc(tx, ty, size * (i + 1) / p.trail.length, 0, Math.PI * 2); ctx.fill();
+        });
+        ctx.globalAlpha = 1;
+        ctx.shadowColor = color; ctx.shadowBlur = full() ? 14 : 0;
+        ctx.fillStyle = '#fff';
+        ctx.beginPath(); ctx.arc(x, y, size * 0.7, 0, Math.PI * 2); ctx.fill();
+        ctx.shadowBlur = 0;
+      } });
+    }
+    // 画面の揺れ・フラッシュ（ひかえめのときは出さない）
+    function shake(cls = 'fx-shake') {
+      if (!full()) return;
+      container.classList.remove('fx-shake', 'fx-shake-big'); void container.offsetWidth; container.classList.add(cls);
+    }
+    function flash(color = 'rgba(255,255,255,.7)', life = 250) {
+      if (!full()) return;
+      add({ life, draw(p) { ctx.globalAlpha = 1 - p.age / p.life; ctx.fillStyle = color; ctx.fillRect(0, 0, w, h); ctx.globalAlpha = 1; } });
+    }
+    function clear() { items = []; }
+    return { center, burst, text, shot, shake, flash, clear };
+  }
+  return { attach, full };
+})();
+</script>
+<script>
+// シリーズのゲーム一覧（ランチャーの島）。ゲームを足したらここに登録する。gear はその島で育つ主人公の装備（hero.js）
+window.MQ = window.MQ || {};
+MQ.ISLANDS = [
+  { subject: '英語', gear: { emoji: '🪄', name: 'つえ' }, emoji: '🗽', color: '#60a5fa', games: [
+    { id: 'english_typing', name: 'えいたんタイピング', icon: '⌨️', desc: '音と意味から英単語・英文を思い出して打つ' },
+  ] },
+  { subject: '算数・数学', gear: { emoji: '⚔️', name: 'つるぎ' }, emoji: '📐', color: '#f97316', games: [
+    { id: 'math_defense', name: 'けいさんディフェンス', icon: '🏰', desc: 'せまってくる敵の計算を解いて、お城を守る' },
+  ] },
+  { subject: '国語', gear: { emoji: '🪖', name: 'かぶと' }, emoji: '📜', color: '#f43f5e', games: [
+    { id: 'japanese_kanji_typing', name: 'かんじよみタイピング', icon: '🥷', desc: '漢字を見て、読みをローマ字で打つ' },
+  ] },
+  { subject: '社会', gear: { emoji: '🛡️', name: 'たて' }, emoji: '🗾', color: '#22c55e', games: [
+    { id: 'social_map', name: '地図ナビ', icon: '🧭', desc: '世界と日本の地図で、国・都道府県や山・川・名所の場所を思い出す' },
+  ] },
+  { subject: '理科', gear: { emoji: '💍', name: 'ゆびわ' }, emoji: '🔬', color: '#a855f7', games: [
+    { id: 'science_dungeon', name: 'りかダンジョン', icon: '⚗️', desc: '回路・分子・月・地層・血液などのしくみを動かすパズルで、モンスターをたおす' },
+  ] },
+];
+// ほかのゲームに統合したゲーム。主人公と履歴の記録は統合先のものとして読む（hero.js・history.js）。dex は図鑑のID「段階:エリア」の間に入れる名前
+MQ.MERGED_GAMES = {
+  social_world_map: { to: 'social_map', dex: 'world' },
+  social_japan_map: { to: 'social_map', dex: 'japan' },
+};
+</script>
+<script>
+// プレイの履歴（全ゲーム共通）：最後まで遊んだ1回ごとの結果。地図のがんばりカレンダー・教科のまとめと、各ゲームの成長グラフのもとになる
+window.MQ = window.MQ || {};
+MQ.history = (() => {
+  const STORE = MQ.gameStore('history', 1, () => ({ players: {}, rankings: {} }));
+  const MERGED = MQ.MERGED_GAMES || {};
+  const MAX = 2000;   // 1人あたりの保存件数（古いものから消す）
+  const num = v => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  const ymd = t => MQ.util.ymd(new Date(t));
+
+  // 形のちがう行は捨て、統合したゲームの行は統合先のものとして読む。行は { t: 時刻, g: ゲームID, s: 学年段階, n: 正解の数, a: 正確さ%, p: スコア, m: 補足（グラフの説明） }
+  function rows(d, name) {
+    const list = d.players[name];
+    return Array.isArray(list) ? list.filter(r => r && num(r.t) > 0 && typeof r.g === 'string').map(r => (MERGED[r.g] ? { ...r, g: MERGED[r.g].to } : r)) : [];
+  }
+  const toRow = r => ({ t: num(r.t) || Date.now(), g: String(r.game), s: String(r.stage || ''), n: Math.max(0, Math.round(num(r.solved))),
+    a: Math.max(0, Math.min(100, Math.round(num(r.acc)))), p: Math.max(0, Math.round(num(r.score))), m: String(r.note || '') });
+
+  // 1回分を足す。r = { game, stage, solved, acc, score, note }
+  function add(name, r) {
+    if (!name || !r || !r.game) return;
+    const d = STORE.load(), cur = rows(d, name);
+    cur.push(toRow(r));
+    cur.sort((a, b) => a.t - b.t);
+    if (cur.length > MAX) cur.splice(0, cur.length - MAX);
+    d.players[name] = cur;
+    STORE.save(d);
+  }
+  const list = (name, game) => rows(STORE.load(), name).filter(r => !game || r.g === game);
+
+  // 日ごとのまとめ { 'YYYY-MM-DD': { plays, solved, games: { ゲームID: 回数 } } }
+  function days(name) {
+    const out = {};
+    list(name).forEach(r => {
+      const k = ymd(r.t), d = out[k] || (out[k] = { plays: 0, solved: 0, games: {} });
+      d.plays++; d.solved += r.n; d.games[r.g] = (d.games[r.g] || 0) + 1;
+    });
+    return out;
+  }
+  const streak = name => MQ.util.streak(days(name));
+
+  // ゲームごとのまとめ（list は list(name) を渡すと読み直さない）
+  function summary(name, game, all = list(name)) {
+    const rs = all.filter(r => r.g === game), recent = rs.slice(-10);
+    return { plays: rs.length, solved: rs.reduce((a, r) => a + r.n, 0), last: rs.length ? rs[rs.length - 1].t : 0,
+      acc: recent.length ? Math.round(recent.reduce((a, r) => a + r.a, 0) / recent.length) : null };
+  }
+
+  return { add, list, days, streak, summary, key: STORE.key };
+})();
+</script>
+<script>
+// シリーズ共通の主人公：各ゲームの実績で経験値・レベル・装備・ぼうけん図鑑・称号・見た目が育つ。
+// 見た目と記録だけを変え、ゲームの難しさや得点には影響させない。games.js（MQ.ISLANDS）と history.js の後に読み込む。
+// 遊んだ日（連続日数・今日のボーナス）はプレイの履歴（MQ.history）から数える
+window.MQ = window.MQ || {};
+MQ.hero = (() => {
+  const { esc } = MQ.util;
+  const STORE = MQ.gameStore('hero', 1, () => ({ players: {}, rankings: {}, catalog: {} }));
+  const num = v => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.floor(Number(v)) : 0);
+  const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+
+  // 学年段階ごとの経験値の倍率
+  const GRADE = { e56: 1, j: 1.2, j1: 1.2, j2: 1.35, j3: 1.5 };
+  const EXP = { solved: 6, clean: 4, conquered: 20, boss: 50, firstFind: 100, daily: 30 };
+  const GEAR_TIERS = [
+    { need: 1, name: '見習いの' }, { need: 300, name: 'はがねの' }, { need: 1500, name: 'ミスリルの' }, { need: 5000, name: '伝説の' },
+  ];
+  const RANKS = [{ lv: 1, name: '見習い' }, { lv: 5, name: '戦士' }, { lv: 10, name: '勇者' }, { lv: 20, name: '英雄' }, { lv: 30, name: '伝説の勇者' }];
+  const MAX_LV = 99;
+  const needFor = lv => 100 + 50 * (lv - 1);   // lv から lv+1 に上がるのに要る経験値
+
+  function levelOf(exp) {
+    let lv = 1, rest = exp;
+    while (lv < MAX_LV && rest >= needFor(lv)) { rest -= needFor(lv); lv++; }
+    return { lv, into: rest, need: lv < MAX_LV ? needFor(lv) : 0 };
+  }
+  const rankOf = lv => RANKS.filter(r => lv >= r.lv).pop();
+
+  // ゲームのある島と、その島の装備
+  const islands = () => MQ.ISLANDS.filter(is => is.games.length && is.gear);
+  const islandOf = gameId => MQ.ISLANDS.find(is => is.games.some(g => g.id === gameId));
+  const tierOf = exp => GEAR_TIERS.filter(t => exp >= t.need).length;   // 0 = まだない
+
+  // 統合したゲーム（games.js）の図鑑のキー「ゲームID|段階:エリア」を、統合先のキーに直す
+  const MERGED = MQ.MERGED_GAMES || {};
+  function dexKey(key) {
+    const [game, id = ''] = key.split('|'), m = MERGED[game], [stage, ...area] = id.split(':');
+    return m ? `${m.to}|${[stage, m.dex, ...area].join(':')}` : key;
+  }
+
+  // 1人分の記録を、足りない項目を補った形にする（統合したゲームの分は統合先にまとめる）
+  function clean(p) {
+    p = obj(p);
+    const games = {};
+    Object.entries(obj(p.games)).forEach(([id, v]) => {
+      const to = MERGED[id] ? MERGED[id].to : id, g = games[to] || { exp: 0, plays: 0 };
+      games[to] = { exp: g.exp + num(obj(v).exp), plays: g.plays + num(obj(v).plays) };
+    });
+    const dex = {};
+    Object.entries(obj(p.dex)).forEach(([k, v]) => { dex[dexKey(k)] = { n: Math.max(1, num(obj(v).n)), at: num(obj(v).at) }; });
+    const titles = {};
+    Object.entries(obj(p.titles)).forEach(([k, v]) => { titles[k] = num(v); });
+    const looks = {};
+    Object.entries(obj(p.looks)).forEach(([k, v]) => { looks[k] = num(v); });
+    const out = { games, dex, titles, looks, look: typeof p.look === 'string' ? p.look : 'runner' };
+    ['exp', 'solved', 'clean', 'conquered', 'bosses', 'plays'].forEach(k => { out[k] = num(p[k]); });
+    return out;
+  }
+  const catalogOf = d => {
+    const out = {};
+    Object.entries(obj(d.catalog)).forEach(([id, list]) => {
+      if (Array.isArray(list)) out[id] = list.filter(x => x && typeof x.id === 'string').map(x => ({ id: x.id, emoji: String(x.emoji || '❓'), name: String(x.name || x.id) }));
+    });
+    return out;
+  };
+
+  // 称号。ok(s) の s は state() の返す形
+  const TITLES = [
+    { id: 'first', e: '🌱', name: 'はじめの一歩', hint: '1回あそぶ', ok: s => s.plays >= 1 },
+    { id: 'islands', e: '🗺️', name: '島めぐり', hint: 'すべての島であそぶ', ok: s => s.gear.every(g => g.tier >= 1) },
+    { id: 'streak3', e: '🔥', name: '3日つづけた', hint: '3日つづけてあそぶ', ok: s => s.streak >= 3 },
+    { id: 'streak7', e: '📅', name: '1週間つづけた', hint: '7日つづけてあそぶ', ok: s => s.streak >= 7 },
+    { id: 'days30', e: '🗓️', name: '30日の冒険', hint: 'あそんだ日が30日になる', ok: s => s.dayCount >= 30 },
+    { id: 'weak10', e: '🎯', name: '苦手ハンター', hint: '苦手を10回こくふくする', ok: s => s.conquered >= 10 },
+    { id: 'weak50', e: '🏹', name: '苦手キラー', hint: '苦手を50回こくふくする', ok: s => s.conquered >= 50 },
+    { id: 'boss1', e: '👑', name: 'ボスをたおした', hint: 'ボスを1回たおす', ok: s => s.bosses >= 1 },
+    { id: 'boss20', e: '⚔️', name: 'ボスハンター', hint: 'ボスを20回たおす', ok: s => s.bosses >= 20 },
+    { id: 'solve500', e: '✏️', name: '500問ソルバー', hint: '500問 正解する', ok: s => s.solved >= 500 },
+    { id: 'solve3000', e: '🎓', name: '物知り博士', hint: '3000問 正解する', ok: s => s.solved >= 3000 },
+    { id: 'lv10', e: '🦸', name: '一人前の勇者', hint: 'レベル10になる', ok: s => s.lv >= 10 },
+    { id: 'lv30', e: '🌟', name: '伝説の勇者', hint: 'レベル30になる', ok: s => s.lv >= 30 },
+    { id: 'gear3', e: '🛡️', name: 'ミスリル装備', hint: 'すべての装備をミスリルにする', ok: s => s.gear.every(g => g.tier >= 3) },
+    { id: 'gear4', e: '💎', name: '伝説の装備', hint: 'すべての装備を伝説にする', ok: s => s.gear.every(g => g.tier >= 4) },
+    { id: 'dex', e: '📖', name: '図鑑コンプリート', hint: 'すべてのゲームの図鑑をうめる', ok: s => s.dexAll },
+  ];
+
+  // 見た目（キャラクター）。ok(s) をみたすと選べるようになる。face はえいたんタイピングで走る向き
+  const LOOKS = [
+    { id: 'runner', e: '🏃', name: 'ランナー', need: '最初から', ok: () => true },
+    { id: 'dog', e: '🐕', name: 'いぬ', need: 'レベル3になる', ok: s => s.lv >= 3 },
+    { id: 'cat', e: '🐈', name: 'ねこ', need: '称号を3つ集める', ok: s => s.titleCount >= 3 },
+    { id: 'bike', e: '🚴', name: '自転車', need: '3日つづけてあそぶ', ok: s => s.streak >= 3 },
+    { id: 'horse', e: '🐎', name: 'うま', need: 'レベル10になる', ok: s => s.lv >= 10 },
+    { id: 'dino', e: '🦖', name: 'きょうりゅう', need: 'ボスを10回たおす', ok: s => s.bosses >= 10 },
+    { id: 'rocket', e: '🚀', name: 'ロケット', need: 'すべての島であそぶ', ok: s => s.gear.every(g => g.tier >= 1), face: 'rotate(45deg)' },
+    { id: 'dragon', e: '🐉', name: 'ドラゴン', need: 'どれかの装備をミスリルにする', ok: s => s.gear.some(g => g.tier >= 3) },
+    { id: 'unicorn', e: '🦄', name: 'ユニコーン', need: 'ぼうけん図鑑を半分うめる', ok: s => s.dexTotal > 0 && s.dexGot * 2 >= s.dexTotal },
+  ];
+
+  // 画面に出すための今の状態
+  function state(name, d = STORE.load()) {
+    const p = clean(obj(d.players)[name]), lvl = levelOf(p.exp), catalog = catalogOf(d);
+    const gear = islands().map(is => {
+      const exp = is.games.reduce((a, g) => a + (p.games[g.id] ? p.games[g.id].exp : 0), 0), tier = tierOf(exp);
+      const next = GEAR_TIERS[tier];
+      return { subject: is.subject, color: is.color, emoji: is.gear.emoji, slot: is.gear.name, exp, tier,
+        name: tier ? GEAR_TIERS[tier - 1].name + is.gear.name : '', toNext: next ? next.need - exp : 0 };
+    });
+    const pages = islands().flatMap(is => is.games.map(g => {
+      const list = catalog[g.id] || null;
+      return { game: g, list, got: list ? list.filter(x => p.dex[`${g.id}|${x.id}`]).length : 0 };
+    }));
+    const days = MQ.history.days(name);
+    const s = { ...p, ...lvl, rank: rankOf(lvl.lv), gear, pages, streak: MQ.util.streak(days), dayCount: Object.keys(days).length,
+      dexAll: pages.length > 0 && pages.every(pg => pg.list && pg.list.length && pg.got === pg.list.length),
+      dexGot: pages.reduce((a, pg) => a + pg.got, 0), dexTotal: pages.reduce((a, pg) => a + (pg.list ? pg.list.length : 0), 0),
+      titleCount: Object.keys(p.titles).length };
+    s.titleList = TITLES.map(t => ({ ...t, got: !!p.titles[t.id] }));
+    // 一度選べるようになった見た目は、条件を外れても（連続日数など）選べるまま
+    s.lookList = LOOKS.map(l => ({ ...l, got: !!p.looks[l.id] || l.ok(s) }));
+    s.look = s.lookList.find(l => l.id === p.look && l.got) || LOOKS[0];
+    return s;
+  }
+
+  // ゲームが自分の図鑑のページ（ボスなど）を登録する。中身が同じなら書き込まない
+  function register(gameId, items) {
+    const list = (items || []).filter(x => x && x.id).map(x => ({ id: String(x.id), emoji: String(x.emoji || '❓'), name: String(x.name || x.id) }));
+    const d = STORE.load(), cat = obj(d.catalog);
+    Object.keys(MERGED).forEach(id => { delete cat[id]; });
+    if (JSON.stringify(cat[gameId]) === JSON.stringify(list)) return;
+    cat[gameId] = list;
+    d.catalog = cat;
+    STORE.save(d);
+  }
+
+  // 1回のプレイの結果を受け取り、獲得したものを返す。
+  // r = { game, stage, solved（正解の数）, clean（そのうち補助なし・1回目で正解）, conquered（苦手をこくふく）, boss（たおしたら true）, found: [図鑑のID…],
+  //       acc（正確さ%）, score, note（履歴のグラフの説明） }。プレイの履歴（MQ.history）にも1回分を足す
+  function report(name, r) {
+    if (!name || !MQ.series.has(name) || !r || !r.game) return null;
+    const d = STORE.load();
+    d.players = obj(d.players);
+    const p = clean(d.players[name]), before = state(name, d);
+    const mul = GRADE[r.stage] || 1;
+    const solved = num(r.solved), cleanN = Math.min(num(r.clean), solved), conquered = num(r.conquered), boss = !!r.boss;
+    const today = MQ.history.days(name)[MQ.util.today()], daily = !(today && today.solved > 0);
+    const known = new Set(((catalogOf(d)[r.game]) || []).map(x => x.id));
+    const found = [...new Set(r.found || [])].filter(id => known.has(id));
+    const fresh = found.filter(id => !p.dex[`${r.game}|${id}`]);
+    const parts = [];
+    const add = (label, v) => { v = Math.round(v); if (v > 0) parts.push([label, v]); };
+    add(`正解 ${solved}`, (solved * EXP.solved + cleanN * EXP.clean) * mul);
+    add(`苦手こくふく ${conquered}`, conquered * EXP.conquered * mul);
+    if (boss) add('ボスげきは', EXP.boss * mul);
+    if (fresh.length) add(`図鑑に新しく ${fresh.length}`, fresh.length * EXP.firstFind);
+    if (daily && (solved || boss)) add('今日のボーナス', EXP.daily);
+    const gained = parts.reduce((a, x) => a + x[1], 0);
+
+    p.exp += gained; p.solved += solved; p.clean += cleanN; p.conquered += conquered; p.bosses += boss ? 1 : 0; p.plays++;
+    MQ.history.add(name, { game: r.game, stage: r.stage, solved, acc: r.acc, score: r.score, note: r.note });
+    const gs = p.games[r.game] = p.games[r.game] || { exp: 0, plays: 0 };
+    gs.exp += gained; gs.plays++;
+    found.forEach(id => { const k = `${r.game}|${id}`; p.dex[k] = p.dex[k] ? { ...p.dex[k], n: p.dex[k].n + 1 } : { n: 1, at: Date.now() }; });
+    d.players[name] = p;
+    const after = state(name, d);
+    const newTitles = TITLES.filter(t => !p.titles[t.id] && t.ok(after));
+    newTitles.forEach(t => { p.titles[t.id] = Date.now(); });
+    const withTitles = state(name, d), newLooks = withTitles.lookList.filter(l => l.got && !p.looks[l.id] && !before.lookList.find(b => b.id === l.id).got);
+    withTitles.lookList.forEach(l => { if (l.got && !p.looks[l.id]) p.looks[l.id] = Date.now(); });
+    STORE.save(d);
+
+    const cat = catalogOf(d)[r.game] || [];
+    return {
+      name, exp: gained, parts, before: before.lv, after: after.lv, state: state(name, d),
+      gear: after.gear.filter((g, i) => g.tier > before.gear[i].tier),
+      found: fresh.map(id => cat.find(x => x.id === id)).filter(Boolean),
+      titles: newTitles, looks: newLooks,
+    };
+  }
+
+  // 見た目を選ぶ。選べない見た目なら false
+  function setLook(name, id) {
+    const d = STORE.load();
+    if (!obj(d.players)[name] || !state(name, d).lookList.some(l => l.id === id && l.got)) return false;
+    d.players[name] = { ...clean(d.players[name]), look: id };
+    return STORE.save(d);
+  }
+  const look = name => { try { return state(name).look; } catch (e) { return LOOKS[0]; } };
+
+  // 経験値のバー
+  const bar = s => `<div class="hero-xp" title="${s.need ? `つぎのレベルまで ${s.need - s.into}` : 'さいこうレベル'}"><i style="width:${s.need ? Math.round(s.into / s.need * 100) : 100}%"></i></div>`;
+  const gearChip = g => `<span class="hero-gear t${g.tier}" style="--c:${g.color}" title="${esc(g.tier ? g.name : `${g.subject}の島で手に入る${g.slot}`)}">${g.tier ? g.emoji : '・'}</span>`;
+
+  // 主人公の小さなカード（地図のプレイヤーの下に出す）
+  function cardHtml(name) {
+    const s = state(name);
+    return `<div class="hero-card"><span class="hero-ava">${s.look.e}</span><div class="hero-main">` +
+      `<b>${esc(name)}</b> <span class="hero-lv">Lv.${s.lv}</span> <span class="note">${esc(s.rank.name)}</span>${bar(s)}` +
+      `<div class="hero-gears">${s.gear.map(gearChip).join('')}</div></div></div>`;
+  }
+
+  // ゲームの結果画面に出す、今回の獲得
+  function gainHtml(r) {
+    if (!r) return '';
+    const s = r.state, lines = [];
+    if (r.after > r.before) lines.push(`<p class="hero-up">⬆️ レベルアップ！ Lv.${r.before} → Lv.${r.after}</p>`);
+    r.gear.forEach(g => lines.push(`<p>${g.emoji} 新しい装備「${esc(g.name)}」を手に入れた！</p>`));
+    r.found.forEach(x => lines.push(`<p>📖 ぼうけん図鑑に「${x.emoji} ${esc(x.name)}」</p>`));
+    r.titles.forEach(t => lines.push(`<p>🏅 称号「${t.e} ${esc(t.name)}」</p>`));
+    r.looks.forEach(l => lines.push(`<p>🎉 新しい見た目「${l.e} ${esc(l.name)}」が選べるようになった！（地図の「ぼうけんの記録」で選べます）</p>`));
+    return `<div class="hero-gain"><div class="hero-row"><span class="hero-ava">${s.look.e}</span><b>${esc(r.name)}</b>` +
+      `<span class="hero-lv">Lv.${s.lv}</span><span class="hero-exp">+${r.exp} EXP</span></div>${bar(s)}` +
+      `<p class="note">${r.parts.map(([l, v]) => `${esc(l)} +${v}`).join('・') || '正解すると経験値が入るよ'}</p>${lines.join('')}</div>`;
+  }
+
+  // report して結果画面用の HTML を返す。主人公の記録で失敗しても、ゲームの結果画面は止めない
+  function result(name, r) { try { return gainHtml(report(name, r)); } catch (e) { return ''; } }
+
+  return { state, register, report, result, setLook, look, cardHtml, gainHtml, levelOf, TITLES, GEAR_TIERS, EXP, key: STORE.key };
+})();
+</script>
+<script>
+// ゲームの「きろく」画面（全ゲーム共通の見た目）：まとめ・学習の記録・成長グラフ・苦手の一覧。
+// 遊んだ日のカレンダーは地図の「きろく」にある。history.js の後に読み込む
+window.MQ = window.MQ || {};
+MQ.recordView = (() => {
+  const { esc } = MQ.util;
+  const fmtMD = t => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()}`; };
+
+  function niceMax(v) {
+    if (v <= 0) return 100;
+    const step = Math.pow(10, Math.floor(Math.log10(v)));
+    return Math.ceil(v / step) * step;
+  }
+
+  // 折れ線グラフ。rows = [{ t, y, … }]、opt = { color, max, label, tip(row) }
+  function lineChart(el, rows, opt) {
+    if (!rows.length) { el.innerHTML = '<p class="note">まだ記録がありません。</p>'; return; }
+    const W = 860, H = 210, L = 48, R = 16, T = 14, B = 30, n = rows.length;
+    const x = i => n === 1 ? (L + W - R) / 2 : L + i * (W - L - R) / (n - 1);
+    const top = opt.max || niceMax(Math.max(...rows.map(r => r.y)));
+    const y = v => T + (H - T - B) * (1 - v / top);
+    let g = '';
+    for (let k = 0; k <= 4; k++) {
+      const v = top * k / 4;
+      g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#e2e8f0" stroke-width="1"/>` +
+        `<text x="${L - 8}" y="${y(v) + 4}" text-anchor="end" font-size="12" fill="#64748b">${Math.round(v)}</text>`;
+    }
+    g += `<text x="${x(0)}" y="${H - 8}" text-anchor="${n === 1 ? 'middle' : 'start'}" font-size="12" fill="#64748b">${fmtMD(rows[0].t)}</text>`;
+    if (n > 1) g += `<text x="${x(n - 1)}" y="${H - 8}" text-anchor="end" font-size="12" fill="#64748b">${fmtMD(rows[n - 1].t)}</text>`;
+    g += `<polyline points="${rows.map((r, i) => `${x(i)},${y(r.y)}`).join(' ')}" fill="none" stroke="${opt.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    rows.forEach((r, i) => {
+      g += `<circle cx="${x(i)}" cy="${y(r.y)}" r="4" fill="${opt.color}" stroke="#fff" stroke-width="2"/>` +
+        `<circle class="hit" data-i="${i}" cx="${x(i)}" cy="${y(r.y)}" r="14" fill="transparent"/>`;
+    });
+    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(opt.label)}">${g}</svg><div class="tip hidden"></div>`;
+    const tip = el.querySelector('.tip'), svg = el.querySelector('svg');
+    el.querySelectorAll('.hit').forEach(c => {
+      c.onmouseenter = () => {
+        const r = rows[c.dataset.i], sc = svg.clientWidth / W;
+        tip.innerHTML = opt.tip(r);
+        tip.style.left = (x(+c.dataset.i) * sc) + 'px';
+        tip.style.top = (y(r.y) * sc) + 'px';
+        tip.classList.remove('hidden');
+      };
+      c.onmouseleave = () => tip.classList.add('hidden');
+    });
+  }
+
+  // el に「きろく」を描く。o = { name, game, stages: [{ id, name }], stage（最初に開く段階）, learnTitle, learn: [{ label, got, total }],
+  //   weakTitle, weak(段階ID) → [{ q, a, n }], say(苦手の行)（あれば 🔊 ボタンを出す） }
+  function render(el, o) {
+    if (!o.name) { el.innerHTML = '<p class="lead">まずタイトル画面でプレイヤーをとうろくしてね。</p>'; return; }
+    const sum = MQ.history.summary(o.name, o.game);
+    const last = sum.last ? new Date(sum.last) : null;
+    const tiles = [
+      ['遊んだ回数', `${sum.plays}回`], ['正解した数', `${sum.solved.toLocaleString()}`],
+      ['最近10回の正確さ', sum.acc === null ? '-' : `${sum.acc}%`], ['最後に遊んだ日', last ? `${last.getMonth() + 1}/${last.getDate()}` : '-'],
+    ];
+    const learn = (o.learn || []).map(l => `<div class="learnrow"><b>${esc(l.label)}</b><div class="learnbar"><i style="width:${l.total ? Math.round(l.got / l.total * 100) : 0}%"></i></div>` +
+      `<span>${l.got} / ${l.total}</span></div>`).join('');
+    el.innerHTML = `<p class="lead">${esc(o.name)} のきろく　<span class="note">遊んだ日のカレンダーは、地図の「📅 きろく」で見られます。</span></p>` +
+      `<div class="tiles">${tiles.map(([k, v]) => `<div class="tile"><span>${k}</span><b>${v}</b></div>`).join('')}</div>` +
+      (learn ? `<div class="cols"><div><h2>${esc(o.learnTitle || '学習の記録')}</h2><div class="learn">${learn}</div></div>` : '<div>') +
+      '<div><h2>成長グラフ</h2><div class="tabs rv-tabs"></div><h3>スコア</h3><div class="chart rv-score"></div><h3>正確さ（%）</h3><div class="chart rv-acc"></div>' +
+      '<p class="note">その段階で最後まで遊んだ、最近の30回分です。点に乗せるとくわしく見られます。</p>' +
+      `<h2>${esc(o.weakTitle || '苦手')}</h2><ul class="missed rv-weak"></ul></div></div>`;
+    let stage = o.stages.some(s => s.id === o.stage) ? o.stage : (o.stages[0] || {}).id;
+    const all = MQ.history.list(o.name, o.game);
+    const draw = () => {
+      const tabs = el.querySelector('.rv-tabs');
+      tabs.innerHTML = o.stages.map(s => `<button class="tab${s.id === stage ? ' sel' : ''}" data-id="${esc(s.id)}">${esc(s.name)}</button>`).join('');
+      tabs.querySelectorAll('.tab').forEach(b => { b.onclick = () => { stage = b.dataset.id; draw(); }; });
+      const rows = all.filter(r => r.s === stage).slice(-30);
+      const tip = (r, main) => `${fmtMD(r.t)}${r.m ? '　' + esc(r.m) : ''}<br>${main}`;
+      lineChart(el.querySelector('.rv-score'), rows.map(r => ({ ...r, y: r.p })), { color: '#2563eb', label: 'スコアの推移', tip: r => tip(r, `スコア <b>${r.p}</b>・正解 ${r.n}`) });
+      lineChart(el.querySelector('.rv-acc'), rows.map(r => ({ ...r, y: r.a })), { color: '#16a34a', max: 100, label: '正確さの推移', tip: r => tip(r, `正確さ <b>${r.a}%</b>`) });
+      let weak = [];
+      try { weak = (o.weak ? o.weak(stage) : []).slice(0, 15); } catch (e) { weak = []; }
+      const ul = el.querySelector('.rv-weak');
+      ul.innerHTML = weak.length
+        ? weak.map((w, i) => `<li>${o.say ? `<button class="say" data-i="${i}">🔊</button>` : ''}<span class="q">${esc(w.q)}</span><span class="a">${esc(w.a || '')}</span><span class="note">ミス ${w.n}回分</span></li>`).join('')
+        : '<li class="note">この段階の苦手はありません。</li>';
+      if (o.say) ul.querySelectorAll('.say').forEach(b => { b.onclick = () => o.say(weak[b.dataset.i]); });
+    };
+    draw();
+  }
+
+  return { render, lineChart };
+})();
+</script>
+<script>
+// バトルの進行の部品：中断で止まる待ち時間、カウントダウン、ウェーブの進み具合、体力の目もり、大きな文字、
+// 正解・まちがいの記録、よく使う演出のまとまり
+window.MQ = window.MQ || {};
+MQ.battle = (() => {
+  // 待ち時間の列。step(ms) を一定間隔で呼ぶ。待ちがあるあいだは true を返す（中断中は step を呼ばない）
+  function timeline() {
+    let waits = [];
+    return {
+      wait(ms, fn) { waits.push({ ms, fn }); },
+      step(ms) {
+        if (!waits.length) return false;
+        const w = waits[0];
+        w.ms -= ms;
+        if (w.ms <= 0) { waits.shift(); w.fn(); }
+        return true;
+      },
+      clear() { waits = []; },
+    };
+  }
+  function banner(el, text, cls = '') {
+    el.textContent = text;
+    el.className = 'battle-banner'; void el.offsetWidth; el.className = 'battle-banner show ' + cls;
+  }
+  // waves はウェーブごとの敵の数。wave がウェーブ数と同じならボス戦
+  function waveTrack(el, waves, wave, bossIcon) {
+    el.innerHTML = waves.map((_, i) => `<i class="${i < wave ? 'done' : i === wave ? 'now' : ''}">W${i + 1}</i>`).join('') +
+      `<i class="${wave >= waves.length ? 'now' : ''}">${bossIcon}</i>`;
+  }
+  function segs(el, max, cur) {
+    el.innerHTML = Array.from({ length: max }, (_, i) => `<i class="seg${i < cur ? '' : ' lost'}"></i>`).join('');
+  }
+  // 3・2・1・スタート！ wait は timeline の wait
+  function countdown(el, n, wait, onDone) {
+    el.classList.remove('hidden');
+    el.textContent = n || 'スタート！';
+    MQ.sound.count(!n);
+    if (n) wait(700, () => countdown(el, n - 1, wait, onDone));
+    else wait(500, () => { el.classList.add('hidden'); onDone(); });
+  }
+  // アニメーションのクラスを付け直して、もう一度動かす
+  function replay(el, cls) {
+    if (!el) return;
+    el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls);
+  }
+
+  // 1問をたおしたときの記録（解いた数・補助なし・コンボ・苦手のこくふく・なれ度）。g はプレイの状態、weak・mastery はその問題の表
+  function solve(g, { clean, hinted, weak, mastery, id, max }) {
+    g.solved++;
+    if (clean && !hinted) g.unaided++;
+    if (!clean) return;
+    g.combo++; g.clean++;
+    g.maxCombo = Math.max(g.maxCombo, g.combo);
+    if (MQ.review.hit(weak, id)) g.conquered++;
+    mastery[id] = Math.min((mastery[id] || 0) + 1, max);
+  }
+  // まちがえた問題を苦手として記録する（1問につき1回）。なれ度は「慣れた」の手前まで下げる
+  function miss(g, c, { weak, mastery, id, master, how }) {
+    if (c.missed) return false;
+    c.missed = true;
+    MQ.review.miss(weak, id);
+    mastery[id] = Math.max(0, Math.min((mastery[id] || 0) - 1, master - 1));
+    g.missed.push({ item: c.item, how });
+    return true;
+  }
+  // 次の敵へ。ウェーブの敵がいなくなったら次のウェーブ（最後のあとはボス戦）
+  function next(g, spawn, startWave) {
+    g.left--;
+    if (g.left > 0) { spawn(); return; }
+    g.wave++;
+    startWave();
+  }
+
+  // よく使う演出のまとまり。fx は MQ.fx.attach の返すもの、b は fx.center の返す位置
+  function effects(fx) {
+    return {
+      bossIn() { fx.shake('fx-shake-big'); fx.flash('rgba(219,39,119,.35)', 500); },
+      enemyDown(b, text, tier, color, { dy = 30, n = 18, speed = 0.32, speedStep = 0.05, size = 26 } = {}) {
+        fx.burst(b.x, b.y, { color, n: n + tier * 8, speed: speed + tier * speedStep });
+        fx.text(b.x, b.y + dy, text, { color, size: size + tier * 4 });
+      },
+      bossHurt(b, pts, tier, { dy = -40, size = 26 } = {}) {
+        fx.burst(b.x, b.y, { color: '#f472b6', n: 24 + tier * 8, speed: 0.4 });
+        fx.text(b.x, b.y + dy, `ダメージ！ +${pts}`, { color: '#fbcfe8', size });
+        fx.flash('rgba(244,114,182,.25)', 200);
+        fx.shake();
+      },
+      bossDown(b, offsets = [[-30, 20], [25, 30], [0, 10]]) {
+        ['#f472b6', '#facc15', '#fff'].forEach((color, i) => fx.burst(b.x + offsets[i][0], b.y + offsets[i][1], { color, n: 30, speed: 0.5, size: 4, life: 900 }));
+        fx.flash('rgba(255,255,255,.8)', 400);
+        fx.shake('fx-shake-big');
+      },
+      rage(field) { field.classList.add('rage'); fx.flash('rgba(239,68,68,.4)', 400); fx.shake('fx-shake-big'); },
+      counter(b) { fx.text(b.x - 40, b.y - 30, '反撃のため！', { color: '#fca5a5', size: 22 }); fx.shake(); },
+      // 体力の回復。el は回復する味方（主人公・お城など）
+      heal(el, text, dx, dy) {
+        const c = fx.center(el);
+        fx.burst(c.x, c.y, { color: '#4ade80', n: 14 });
+        fx.text(c.x + dx, c.y + dy, text, { color: '#86efac', size: 22 });
+      },
+      // 攻撃を受けた
+      hurt(el, text, dx, dy) {
+        const k = fx.center(el);
+        fx.burst(k.x, k.y, { color: '#f97316', n: 26, speed: 0.45, size: 4 });
+        fx.text(k.x + dx, k.y + dy, text, { color: '#fca5a5', size: 26 });
+        fx.flash('rgba(239,68,68,.45)', 350);
+        fx.shake('fx-shake-big');
+        replay(el, 'hit');
+      },
+    };
+  }
+  // 1回のバトルの結果を記録（ベスト・はじめてのクリア・合計・ランキング・地図の一言・主人公）に入れ、結果画面を出す。
+  // ランキングに入れた行（0点なら null）を返す。o の項目は docs/development.md の battle.js の欄
+  let shownAt = 0;
+  function result(g, o) {
+    const p = g.p, { key, clear, data } = o, $ = MQ.ui.$;
+    const { life = g.hp, ok = g.clean, clean = g.unaided, news = [] } = o;
+    if (clear) g.score += life * 300 + 500;
+    const acc = g.faced ? Math.round(ok / g.faced * 100) : 0;
+    const wave = o.waves ? Math.min(g.wave + 1, o.waves) : 0;
+    if (o.firstClear && clear && !p.cleared[key]) { p.cleared[key] = true; news.push(['best', `👑 ${o.firstClear}を はじめてクリア！`]); }
+    if (g.score > (p.best[key] || 0)) { if (p.best[key]) news.push(['best', `🎉 自己ベスト更新！（前回 ${p.best[key]}）`]); p.best[key] = g.score; }
+    p.stats.plays++;
+    p.stats.defeated += g.defeated;
+    p.stats.maxCombo = Math.max(p.stats.maxCombo, g.maxCombo);
+    p.stats.bestScore = Math.max(p.stats.bestScore, g.score);
+    const entry = g.score > 0 ? { nick: g.nick, score: g.score, acc, ...(o.entry || { wave, clear }), time: MQ.ranking.stamp() } : null;
+    const rank = entry ? MQ.ranking.add(data.rankList(key), entry) : -1;
+    data.save();
+    MQ.series.setSummary(g.nick, o.game, o.summary ? o.summary(p) : crowns(p, o.unit));
+    $('#resHero').innerHTML = MQ.hero.result(g.nick, { game: o.game, stage: g.stage, solved: g.solved, clean, conquered: g.conquered, boss: clear,
+      found: clear ? [o.dex || key] : [], acc, score: g.score, note: o.note });
+
+    const [reachSel, reach] = o.reach || ['#resWave', clear ? 'ボス撃破' : o.inBoss ? 'ボス' : `ウェーブ${wave}`];
+    $('#resArea').textContent = o.title;
+    $('#resClear').textContent = clear ? o.won || '👑 ボスをたおした！' : o.lost || '💥 力つきた…';
+    $('#resScore').textContent = g.score;
+    $('#resRank').textContent = rank >= 0 ? `ランキング ${rank + 1}位` : '';
+    $('#resNews').innerHTML = news.map(([c, t]) => `<p class="${c}">${MQ.util.esc(t)}</p>`).join('');
+    $('#resDefeated').textContent = g.defeated;
+    $('#resAcc').textContent = `${acc}%`;
+    $('#resCombo').textContent = g.maxCombo;
+    $(reachSel).textContent = reach;
+    $('#resMissed').innerHTML = g.missed.length ? g.missed.map(o.missed).join('')
+      : `<li class="note">${o.none || 'まちがえた問題はありません。すばらしい！'}</li>`;
+    if (o.then) o.then();
+    shownAt = Date.now();
+    MQ.ui.show('result');
+    MQ.sound.end();
+    return entry;
+  }
+  // 結果画面を出してすぐの Enter（プレイ中に押していたもの）で次へ進まないための待ち
+  const resultReady = () => Date.now() - shownAt > 600;
+  // 地図に出す一言：ベストとクリアした数（unit はエリア・ダンジョンなど）
+  function crowns(p, unit) {
+    const best = Math.max(0, ...Object.values(p.best).map(Number).filter(Number.isFinite)), n = Object.keys(p.cleared).length;
+    if (!best) return `${p.stats.plays}回 あそんだ`;
+    return `ベスト ${best}点` + (n ? `・👑 ${n}${unit}` : '');
+  }
+  return { timeline, banner, waveTrack, segs, countdown, replay, solve, miss, next, effects, result, resultReady };
+})();
+</script>
+<script>
+// 数式の道具：有理数・多項式・式の読み取り・答えの判定・表示用の整形。けいさんディフェンスの問題と答えはすべてここで扱う
+window.MD = window.MD || {};
+MD.expr = (() => {
+  const gcd = (a, b) => { a = Math.abs(a); b = Math.abs(b); while (b) [a, b] = [b, a % b]; return a; };
+
+  // 有理数（分母は正、既約）
+  class Q {
+    constructor(n, d = 1) {
+      if (!d) throw new SyntaxError('0 でわった');
+      if (d < 0) { n = -n; d = -d; }
+      const g = gcd(n, d) || 1;
+      this.n = n / g; this.d = d / g;
+    }
+    add(o) { return new Q(this.n * o.d + o.n * this.d, this.d * o.d); }
+    neg() { return new Q(-this.n, this.d); }
+    mul(o) { return new Q(this.n * o.n, this.d * o.d); }
+    div(o) { if (!o.n) throw new SyntaxError('0 でわった'); return new Q(this.n * o.d, this.d * o.n); }
+    eq(o) { return this.n === o.n && this.d === o.d; }
+    isZero() { return this.n === 0; }
+    toString() { return this.d === 1 ? String(this.n) : `${this.n}/${this.d}`; }
+  }
+  const ZERO = new Q(0), ONE = new Q(1);
+
+  // 単項式のキー：{ x: 2, y: 1 } → "x^2y"（文字のアルファベット順）
+  const keyOf = vars => Object.keys(vars).sort().map(v => vars[v] === 1 ? v : `${v}^${vars[v]}`).join('');
+  const varsOf = key => { const o = {}; (key.match(/[a-z](\^\d+)?/g) || []).forEach(t => { o[t[0]] = t.length > 1 ? +t.slice(2) : 1; }); return o; };
+
+  // 多項式：Map<単項式のキー, 係数 Q>。係数 0 の項は持たない
+  class P {
+    constructor(terms = new Map()) { this.t = terms; }
+    static num(q) { return new P(q.isZero() ? new Map() : new Map([['', q]])); }
+    static v(name) { return new P(new Map([[name, ONE]])); }
+    add(o) {
+      const t = new Map(this.t);
+      o.t.forEach((c, k) => { const s = (t.get(k) || ZERO).add(c); if (s.isZero()) t.delete(k); else t.set(k, s); });
+      return new P(t);
+    }
+    neg() { return new P(new Map([...this.t].map(([k, c]) => [k, c.neg()]))); }
+    mul(o) {
+      let r = new P();
+      this.t.forEach((c1, k1) => o.t.forEach((c2, k2) => {
+        const v = varsOf(k1); Object.entries(varsOf(k2)).forEach(([n, e]) => { v[n] = (v[n] || 0) + e; });
+        r = r.add(new P(new Map([[keyOf(v), c1.mul(c2)]])));
+      }));
+      return r;
+    }
+    constant() { if (this.t.size === 0) return ZERO; return this.t.size === 1 && this.t.has('') ? this.t.get('') : null; }
+    eq(o) { return this.t.size === o.t.size && [...this.t].every(([k, c]) => o.t.has(k) && o.t.get(k).eq(c)); }
+    // 次数の高い順、同じ次数は文字の順、定数は最後
+    toString() {
+      if (!this.t.size) return '0';
+      const deg = k => Object.values(varsOf(k)).reduce((a, b) => a + b, 0);
+      const ks = [...this.t.keys()].sort((a, b) => deg(b) - deg(a) || (a < b ? -1 : 1));
+      return ks.map((k, i) => {
+        const c = this.t.get(k), neg = c.n < 0, a = neg ? c.neg() : c;
+        const coef = k && a.eq(ONE) ? '' : a.toString();
+        return (i ? (neg ? '-' : '+') : neg ? '-' : '') + coef + k;
+      }).join('');
+    }
+  }
+
+  // 全角や記号のゆれを半角に直す（IME がオンのまま打っても読めるように）
+  function normalize(s) {
+    return String(s)
+      .replace(/[！-～]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+      .replace(/[−ー‐－―]/g, '-').replace(/×/g, '*').replace(/÷/g, '/').replace(/　/g, ' ')
+      .replace(/[A-Z]/g, c => c.toLowerCase()).trim();
+  }
+
+  // 式を読む。読めなければ SyntaxError。空白をはさまない 数/数 は1つの分数として読む（3/4 / 5/6 = 3/4 ÷ 5/6）
+  function parse(src) {
+    const toks = [];
+    const re = /\s*(\d+\/\d+(?![\d.])|\d+\.\d+|\.\d+|\d+|[a-z]|[-+*/^()])/y;
+    const s = src.replace(/\s+$/, '');
+    re.lastIndex = 0;
+    while (re.lastIndex < s.length) {
+      const m = re.exec(s);
+      if (!m) throw new SyntaxError('読めない文字');
+      toks.push(m[1]);
+    }
+    let i = 0;
+    const peek = () => toks[i], next = () => toks[i++];
+    const startsFactor = t => t !== undefined && /^(\d|\.|[a-z]|\()/.test(t);
+    function expr() {
+      let r = term();
+      while (peek() === '+' || peek() === '-') r = next() === '+' ? r.add(term()) : r.add(term().neg());
+      return r;
+    }
+    function term() {
+      let r = unary();
+      for (;;) {
+        if (peek() === '*') { next(); r = r.mul(unary()); }
+        else if (peek() === '/') {
+          next();
+          const c = unary().constant();
+          if (!c) throw new SyntaxError('文字でわる式は扱わない');
+          r = r.mul(P.num(ONE.div(c)));
+        } else if (startsFactor(peek()) && !/^\d|^\./.test(peek())) r = r.mul(power());
+        else return r;
+      }
+    }
+    function unary() {
+      if (peek() === '-') { next(); return unary().neg(); }
+      if (peek() === '+') { next(); return unary(); }
+      return power();
+    }
+    function power() {
+      const b = atom();
+      if (peek() !== '^') return b;
+      next();
+      const e = next();
+      if (!/^\d+$/.test(e || '') || +e > 9) throw new SyntaxError('累乗の指数');
+      let r = P.num(ONE);
+      for (let k = 0; k < +e; k++) r = r.mul(b);
+      return r;
+    }
+    function atom() {
+      const t = next();
+      if (t === undefined) throw new SyntaxError('式が途中で終わっている');
+      if (t === '(') { const r = expr(); if (next() !== ')') throw new SyntaxError('かっこが閉じていない'); return r; }
+      if (/^[a-z]$/.test(t)) return P.v(t);
+      if (/^\d+\/\d+$/.test(t)) { const [a, b] = t.split('/'); return P.num(new Q(+a, +b)); }
+      if (/^\d|^\./.test(t)) {
+        const [a, b = ''] = t.split('.');
+        return P.num(new Q(+(a + b || 0), 10 ** b.length));
+      }
+      throw new SyntaxError('読めない記号');
+    }
+    if (!toks.length) throw new SyntaxError('空');
+    const r = expr();
+    if (i < toks.length) throw new SyntaxError('余計な記号');
+    return r;
+  }
+
+  // ---- 答えの判定 ----
+  // 結果は { result: 'ok' | 'close' | 'ng' | 'syntax', msg }
+  const OK = { result: 'ok' }, NG = { result: 'ng' };
+  const close = msg => ({ result: 'close', msg });
+  const SYNTAX = { result: 'syntax', msg: '書き方を確かめてね' };
+  const tryParse = s => { try { return parse(s); } catch (e) { return null; } };
+  const fracsReduced = s => (s.match(/\d+\/\d+/g) || []).every(f => { const [a, b] = f.split('/').map(Number); return b !== 1 && gcd(a, b) === 1; });
+
+  // 数の答え。小数・分数・帯分数（"1 1/2"）を受け付ける
+  function judgeNumber(input, answer) {
+    const mixed = /^(-?)(\d+) (\d+)\/(\d+)$/.exec(input);
+    let val, simple;
+    if (mixed) {
+      const [, sg, w, a, b] = mixed;
+      if (+b === 0) return SYNTAX;
+      val = new Q(+w * +b + +a, +b); if (sg) val = val.neg();
+      simple = +a < +b && gcd(+a, +b) === 1;
+    } else {
+      const p = tryParse(input.replace(/\s+/g, ''));
+      if (!p) return SYNTAX;
+      val = p.constant();
+      if (!val) return NG;
+      const s = input.replace(/\s+/g, '');
+      simple = /^-?(\d+|\d*\.\d+|\d+\/\d+)$/.test(s) && fracsReduced(s) && !/^-?0\d/.test(s);
+    }
+    if (!val.eq(answer)) return NG;
+    if (!simple) return close(/\//.test(input) && !fracsReduced(input) ? 'おしい！約分できるよ' : 'おしい！もっと簡単な形にできるよ');
+    return OK;
+  }
+
+  // 1つの項の、最も簡単な書き方の候補（符号は除く）。係数 3/4・文字 x → 3/4x, 3x/4
+  function termForms(key, c) {
+    const a = c.n < 0 ? -c.n : c.n, num = a === 1 && key ? '' : String(a);
+    if (c.d === 1) return [num + key];
+    return [`${a}/${c.d}${key}`].concat(key ? [`${num}${key}/${c.d}`] : []);
+  }
+  // 文字式の答え。項の順番は問わず、同類項・かっこ・係数の1・約分・文字の順を見る
+  function judgeExpr(input, answer) {
+    const s = input.replace(/\s+/g, '');
+    const p = tryParse(s);
+    if (!p) return SYNTAX;
+    if (!p.eq(answer)) return NG;
+    const terms = s.match(/[-+]?[^-+]+/g) || [];
+    if (/[()*]/.test(s) || terms.length !== Math.max(answer.t.size, 1)) return close('おしい！もっとまとめられるよ');
+    for (const t of terms) {
+      const body = t.replace(/^[-+]/, ''), tp = tryParse(body);
+      if (!tp || tp.t.size !== 1) return close('おしい！もっと簡単な形にできるよ');
+      const [[key, c]] = tp.t;
+      if (!termForms(key, c).includes(body)) return close(/^1[a-z]/.test(body) ? 'おしい！1x の 1 は書かないよ' : 'おしい！もっと簡単な形にできるよ');
+    }
+    return OK;
+  }
+
+  // 比の答え "a:b"。最も簡単な整数の比なら ok
+  function judgeRatio(input, answer) {
+    const sides = input.split(':'), [a, b] = answer.split(':').map(Number);
+    if (sides.length !== 2) return { result: 'syntax', msg: '「3:2」のように : で区切って答えてね' };
+    const [l, r] = sides.map(x => { const p = tryParse(x.replace(/\s+/g, '')); return p && p.constant(); });
+    if (!l || !r || l.n <= 0 || r.n <= 0) return SYNTAX;
+    if (!l.mul(new Q(b)).eq(r.mul(new Q(a)))) return NG;
+    const ints = sides.map(x => x.trim());
+    if (!ints.every(x => /^\d+$/.test(x)) || gcd(+ints[0], +ints[1]) !== 1) return close('おしい！もっと簡単な比にできるよ');
+    return OK;
+  }
+
+  // 方程式の解。"x=4" でも "4" でもよい
+  function judgeEquation(input, answer, v = 'x') {
+    const m = new RegExp(`^${v}\\s*=\\s*`).exec(input);
+    const rest = m ? input.slice(m[0].length) : input;
+    if (/[a-z=]/.test(rest)) return /=/.test(rest) ? SYNTAX : NG;
+    return judgeNumber(rest, answer);
+  }
+
+  // 問題 q（{ kind, answer, v }）に対する入力 raw を判定する
+  function judge(q, raw) {
+    const input = normalize(raw);
+    if (!input) return SYNTAX;
+    if (q.kind === 'expr') return judgeExpr(input, parse(q.answer));
+    if (q.kind === 'eq') return judgeEquation(input, parse(q.answer).constant(), q.v || 'x');
+    if (q.kind === 'ratio') return judgeRatio(input, q.answer);
+    return judgeNumber(input.replace(/\s*%$/, ''), parse(q.answer).constant());
+  }
+
+  // 有理数を小数の文字列にする（わり切れないときは null）
+  function decimal(q) {
+    let d = q.d, k = 0;
+    for (const f of [2, 5]) while (d % f === 0) d /= f;
+    if (d !== 1) return null;
+    while (10 ** k % q.d) k++;
+    const n = Math.abs(q.n) * (10 ** k / q.d), str = String(n).padStart(k + 1, '0');
+    return (q.n < 0 ? '-' : '') + (k ? `${str.slice(0, -k)}.${str.slice(-k)}` : str);
+  }
+
+  // ---- 表示用の整形（HTML） ----
+  // 問題の書き方：* は ×、前後に空白のある / は ÷、空白なしの 数/数 は分数、^n は累乗、- は −
+  function pretty(src) {
+    const esc = MQ.util.esc;
+    return normalize(src).replace(/(\d+)\/(\d+)|\s*(\/|\*|=|:)\s*|\^(\d+)|([a-z])|(-)|([^])/g, (m, fa, fb, op, ex, v, minus, other) => {
+      if (fa) return `<span class="frac"><span>${fa}</span><span>${fb}</span></span>`;
+      if (op) return { '/': ' ÷ ', '*': ' × ', '=': ' = ', ':': ' : ' }[op];
+      if (ex) return `<sup>${ex}</sup>`;
+      if (v) return `<i>${v}</i>`;
+      if (minus) return '−';
+      return esc(other);
+    });
+  }
+
+  return { Q, P, gcd, normalize, parse, judge, pretty, decimal };
+})();
+</script>
+<script>
+// 答えの入力欄と画面のテンキー（MD.answerPad）。
+// 入力欄は文字を打てる要素にしない：日本語入力がオンでも変換が始まらず、キーがそのまま数字・記号になる。
+window.MD = window.MD || {};
+MD.answerPad = (() => {
+  const MAX = 24;
+  const OK = /^[0-9a-z.\/\-+:%^()= ]$/;
+  const KEYS = ['7', '8', '9', 'BS', '4', '5', '6', '/', '1', '2', '3', '-', '0', '.', 'C', 'Enter'];
+  const LABEL = { BS: '⌫', C: 'けす', Enter: 'うつ', '-': '−', '/': '<span class="frac"><span>□</span><span>□</span></span><small>分数</small>' };
+  const TITLE = { BS: '1文字けす（Backspace）', C: '全部けす', Enter: 'うつ（Enter）', '/': '分数（/）：分子 / 分母 の順に打つ' };
+
+  // 1文字を半角の入力文字に直す（全角・長音・× ÷ などのゆれ）。使えない文字は ''
+  function toChar(k) {
+    if (k.length !== 1) return '';
+    const c = k.replace(/[！-～]/, x => String.fromCharCode(x.charCodeAt(0) - 0xfee0))
+      .replace(/[−ー‐―]/, '-').replace('÷', '/').replace('　', ' ').toLowerCase();
+    return OK.test(c) ? c : '';
+  }
+
+  // box：答えを見せる要素、pad：テンキーを置く要素、pretty：式の整形（MD.expr.pretty）
+  // on：{ submit(), special(), change(text) }
+  function create(box, pad, pretty, on) {
+    let text = '', sel = false;
+
+    // 打っている途中の「数/」は、分母を空けた分数で見せる
+    function render() {
+      const m = text.match(/^(.*?)(\d+)\/$/);
+      const body = m ? `${pretty(m[1])}<span class="frac"><span>${m[2]}</span><span class="hole"></span></span>` : pretty(text);
+      box.innerHTML = text ? `<span class="math">${body}</span><i class="caret"></i>` : '<span class="ph">答えを打って Enter</span><i class="caret"></i>';
+      box.classList.toggle('sel', sel && !!text);
+    }
+    function set(t) { text = t.slice(0, MAX); sel = false; render(); on.change(text); }
+
+    // 1つの操作（キーの名前か1文字）。扱ったら true
+    function press(k) {
+      if (k === 'Enter') { on.submit(); return true; }
+      if (k === 'Backspace' || k === 'BS') { set(sel ? '' : text.slice(0, -1)); return true; }
+      if (k === 'C' || k === 'Delete') { set(''); return true; }
+      if (k === ' ' && !text) { on.special(); return true; }
+      const c = toChar(k);
+      if (!c) return false;
+      set((sel ? '' : text) + c);
+      return true;
+    }
+
+    function keydown(e) {
+      if (e.ctrlKey || e.metaKey || e.altKey || MQ.util.isImeKey(e)) return false;
+      if (!press(e.key)) return false;
+      e.preventDefault();
+      return true;
+    }
+
+    // extra：問題に合わせて足すキー（':' 'x' など）
+    function layout(extra = []) {
+      const btn = k => `<button type="button" tabindex="-1" class="key k-${{ '/': 'frac', '-': 'minus', '.': 'dot' }[k] || k}"` +
+        ` data-k="${MQ.util.esc(k)}"${TITLE[k] ? ` title="${TITLE[k]}"` : ''}>${LABEL[k] || MQ.util.esc(k)}</button>`;
+      pad.innerHTML = `<div class="main">${KEYS.map(btn).join('')}</div>` + (extra.length ? `<div class="extra">${extra.map(btn).join('')}</div>` : '');
+      pad.classList.toggle('wide', extra.length > 0);
+    }
+    pad.addEventListener('mousedown', e => e.preventDefault());
+    pad.addEventListener('click', e => {
+      const b = e.target.closest('.key');
+      if (b && !pad.classList.contains('off')) press(b.dataset.k);
+    });
+
+    render();
+    return {
+      keydown, layout, press,
+      value: () => text,
+      clear: () => set(''),
+      // まちがえたあと：次に打つ文字で全体を置きかえる
+      select() { sel = true; render(); },
+      enable(yes) { pad.classList.toggle('off', !yes); },
+    };
+  }
+
+  return { create, toChar };
+})();
+</script>
+<script>
+// 小5・6 の問題の型とエリア。書式は types_j1.js と同じ。加えて：
+//   calc：text が式でないとき（「12 と 18 の最小公倍数」など）の検算用の式（テストで使う）
+//   ask：問題の横に出す問いかけ、box：x を □ で表示する、dec：答えを小数で書く
+window.MD = window.MD || {};
+MD.STAGES = MD.STAGES || {};
+(() => {
+  const { Q, gcd, decimal } = MD.expr;
+  const ri = (r, a, b) => a + Math.floor(r() * (b - a + 1));
+  const pick = (r, list) => list[Math.floor(r() * list.length)];
+  const lcm = (a, b) => a / gcd(a, b) * b;
+  // 分母が2〜9でたがいに素な真分数 p/q
+  const proper = (r, qmin = 2, qmax = 9) => { let p, q; do { q = ri(r, qmin, qmax); p = ri(r, 1, q - 1); } while (gcd(p, q) !== 1); return [p, q]; };
+  // 小数第1位まである数（整数にならない）
+  const tenths = (r, a, b) => { let n; do { n = ri(r, a, b); } while (n % 10 === 0); return new Q(n, 10); };
+  const D = v => decimal(v);
+  const F = v => v.toString();
+  // まちがいの選択肢：Q は答えの書き方（小数か分数）に合わせ、文字列はそのまま使う
+  const make = ({ value, ...q }, traps) => ({ ...q, answer: q.dec ? D(value) : F(value), traps: traps.filter(t => t !== null && t !== undefined)
+    .map(t => (t instanceof Q ? (q.dec ? D(t) : F(t)) : String(t))).filter(Boolean) });
+  // 約分していない分数（約分できるときだけ。「おしい」の選択肢になる）
+  // 分母のちがう分数のたし算・ひき算：分母は12まで、通分した分母はこの数まで（8 と 9 → 72 のような、暗算で通分しにくい組み合わせを出さない）
+  const LCD_MAX = 36;
+  const raw = (n, d) => (gcd(n, d) > 1 ? `${n}/${d}` : null);
+
+  const TYPES = [
+    { id: 'e56_lcm_gcd', name: '最小公倍数・最大公約数', think: 12, gen(r) {
+      const g = ri(r, 2, 9);
+      let m, n; do { m = ri(r, 1, 7); n = ri(r, 2, 9); } while (m >= n || gcd(m, n) !== 1 || g * n > 60);
+      const a = g * m, b = g * n, l = lcm(a, b);
+      // かけただけ・最小でない公倍数・公約数と公倍数の取りちがえ
+      if (r() < 0.5) return make({ text: `${a} と ${b} の最小公倍数`, calc: `lcm(${a}, ${b})`, kind: 'num', value: new Q(l) }, [new Q(a * b), new Q(g), new Q(2 * l), new Q(a + b)]);
+      return make({ text: `${a} と ${b} の最大公約数`, calc: `gcd(${a}, ${b})`, kind: 'num', value: new Q(g) }, [new Q(l), new Q(1), new Q(2 * g), new Q(b - a)]);
+    } },
+    { id: 'e56_dec_mul', name: '小数のかけ算', think: 14, gen(r) {
+      // 暗算できるよう、2けた × 1けた（9.2 * 8、4.7 * 0.6）にする
+      const A = tenths(r, 12, 99), B = r() < 0.5 ? new Q(ri(r, 2, 9)) : tenths(r, 2, 9), v = A.mul(B);
+      // 小数点の位置のまちがい・たし算とのまちがい
+      return make({ text: `${D(A)} * ${D(B)}`, kind: 'num', dec: true, value: v }, [v.mul(new Q(10)), v.mul(new Q(1, 10)), A.add(B), v.mul(new Q(100))]);
+    } },
+    { id: 'e56_dec_div', name: '小数のわり算', think: 16, gen(r) {
+      // 暗算できるよう、わる数と商の片方は1けた（3.5 / 0.7、0.92 / 0.4、8.4 / 3）
+      const byInt = r() < 0.3, d = byInt ? new Q(ri(r, 2, 9)) : tenths(r, 2, 9);
+      const qt = !byInt && r() < 0.6 ? new Q(ri(r, 2, 9)) : tenths(r, 12, 45), x = qt.mul(d);
+      return make({ text: `${D(x)} / ${D(d)}`, kind: 'num', dec: true, value: qt }, [qt.mul(new Q(10)), qt.mul(new Q(1, 10)), x.mul(d), qt.mul(new Q(100))]);
+    } },
+    { id: 'e56_frac_reduce', name: '約分', think: 10, gen(r) {
+      const [p, q] = proper(r, 2, 12), g = ri(r, 2, 9), n = p * g, d = q * g;
+      const f = [2, 3, 4].find(k => g % k === 0 && k < g);
+      // 片方だけわる・逆にする・最後まで約分しない
+      return make({ text: `${n}/${d}`, kind: 'num', ask: '約分しよう', value: new Q(p, q) },
+        [new Q(q, p), `${p}/${d}`, `${n}/${q}`, f ? `${n / f}/${d / f}` : null]);
+    } },
+    { id: 'e56_frac_add', name: '分母のちがう分数のたし算', think: 16, gen(r) {
+      let a, b, c, d; do { [a, b] = proper(r, 2, 12); [c, d] = proper(r, 2, 12); } while (b === d || lcm(b, d) > LCD_MAX);
+      const L = lcm(b, d), N = a * L / b + c * L / d;
+      // 分母どうし・分子どうしをたす、分子をそろえわすれる
+      return make({ text: `${a}/${b} + ${c}/${d}`, kind: 'num', value: new Q(a, b).add(new Q(c, d)) },
+        [new Q(a + c, b + d), new Q(a + c, b * d), new Q(a * d + c, b * d), raw(N, L)]);
+    } },
+    { id: 'e56_frac_sub', name: '分母のちがう分数のひき算', think: 16, gen(r) {
+      let a, b, c, d; do { [a, b] = proper(r, 2, 12); [c, d] = proper(r, 2, 12); } while (b === d || lcm(b, d) > LCD_MAX || a * d <= c * b);
+      const L = lcm(b, d), N = a * L / b - c * L / d;
+      return make({ text: `${a}/${b} - ${c}/${d}`, kind: 'num', value: new Q(a, b).add(new Q(-c, d)) },
+        [a > c && b > d ? new Q(a - c, b - d) : null, new Q(a * d - c, b * d), new Q(a * d + c * b, b * d), raw(N, L)]);
+    } },
+    { id: 'e56_frac_mul', name: '分数のかけ算', think: 14, gen(r) {
+      const [a, b] = proper(r);
+      if (r() < 0.35) {
+        const n = ri(r, 2, 9);
+        // 分母にもかける・分母にかける
+        return make({ text: `${a}/${b} * ${n}`, kind: 'num', value: new Q(a * n, b) }, [new Q(a * n, b * n), new Q(a, b * n), new Q(a + n, b), raw(a * n, b)]);
+      }
+      const [c, d] = proper(r);
+      // わり算にしてしまう・分母をたす・約分しない
+      return make({ text: `${a}/${b} * ${c}/${d}`, kind: 'num', value: new Q(a * c, b * d) }, [new Q(a * d, b * c), new Q(a * c, b + d), new Q(a + c, b + d), raw(a * c, b * d)]);
+    } },
+    { id: 'e56_frac_div', name: '分数のわり算', think: 16, gen(r) {
+      const [a, b] = proper(r);
+      if (r() < 0.35) {
+        const n = ri(r, 2, 9);
+        return make({ text: `${a}/${b} / ${n}`, kind: 'num', value: new Q(a, b * n) }, [new Q(a * n, b), new Q(a, b + n), new Q(b * n, a), raw(a, b * n)]);
+      }
+      const [c, d] = proper(r);
+      // かけ算のまま・わる数でなくわられる数を逆数にする・約分しない
+      return make({ text: `${a}/${b} / ${c}/${d}`, kind: 'num', value: new Q(a * d, b * c) }, [new Q(a * c, b * d), new Q(b * c, a * d), new Q(b * d, a * c), raw(a * d, b * c)]);
+    } },
+    { id: 'e56_ratio', name: '比を簡単にする', think: 12, gen(r) {
+      let p, q; do { p = ri(r, 1, 9); q = ri(r, 1, 9); } while (p === q || gcd(p, q) !== 1);
+      const f = ri(r, 0, 2), ask = '簡単な比にしよう', ans = `${p}:${q}`;
+      if (f === 2) {
+        // 分数の比：分母をそろえて分子の比
+        const [a, b] = proper(r), [c, d] = proper(r), v = new Q(a, b).div(new Q(c, d));
+        if (b !== d && a !== c) return { text: `${a}/${b} : ${c}/${d}`, kind: 'ratio', ask, answer: `${v.n}:${v.d}`, traps: [`${a}:${c}`, `${b}:${d}`, `${v.d}:${v.n}`] };
+      }
+      const g = pick(r, [2, 3, 4, 6, 8]), k = [2, 3, 4].find(x => g % x === 0 && x < g);
+      const L = f === 1 ? new Q(p * g, 10) : new Q(p * g), R = f === 1 ? new Q(q * g, 10) : new Q(q * g);
+      // 逆にする・片方だけわる・最後まで簡単にしない
+      return { text: `${D(L)} : ${D(R)}`, kind: 'ratio', ask, answer: ans,
+        traps: [`${q}:${p}`, `${p}:${q * g}`, k ? `${p * g / k}:${q * g / k}` : `${p * g}:${q * g}`] };
+    } },
+    { id: 'e56_ratio_eq', name: '等しい比', think: 14, gen(r) {
+      let p, q; do { p = ri(r, 1, 9); q = ri(r, 1, 9); } while (p === q || gcd(p, q) !== 1);
+      const m = ri(r, 2, 8), vals = [p, q, p * m, q * m], at = ri(r, 2, 3);
+      const s = vals.map((n, i) => (i === at ? 'x' : `${n}`));
+      const [u, v, w] = vals.filter((_, i) => i !== at);
+      // かける数をまちがえる・たし算で考える
+      return { text: `${s[0]} : ${s[1]} = ${s[2]} : ${s[3]}`, kind: 'eq', box: true, ask: '□ にあてはまる数は？', answer: `${vals[at]}`,
+        traps: [new Q(u * v, w), new Q(u * w, v), new Q(v * w, u), new Q(at === 3 ? q + (p * m - p) : p + (q * m - q))].map(F) };
+    } },
+    { id: 'e56_percent', name: '割合と百分率', think: 14, gen(r) {
+      const pct = pick(r, [10, 20, 25, 30, 40, 50, 60, 75, 80, 120]);
+      const base = pick(r, [20, 40, 60, 80, 120, 200, 240, 300, 400, 500, 600, 800]);
+      const part = base * pct / 100;
+      if (r() < 0.5) {
+        // 100 でわりわすれる・わり算にする・小数点の位置
+        return make({ text: `${base} の ${pct}%`, calc: `${base} * ${pct} / 100`, ask: 'いくつ？', kind: 'num', value: new Q(part) },
+          [new Q(base * pct), new Q(base, pct), new Q(base * pct, 1000), new Q(base - part)]);
+      }
+      // 割合を小数のまま・逆にわる
+      return make({ text: `${part} は ${base} の何%`, calc: `${part} / ${base} * 100`, ask: '% の数で答えよう', kind: 'num', value: new Q(pct) },
+        [D(new Q(part, base)), new Q(base * 100, part), new Q(pct, 10), new Q(base - part)]);
+    } },
+  ];
+
+  MD.STAGES.e56 = {
+    types: TYPES,
+    areas: [
+      { id: 'seisu', name: '整数と小数の森', types: ['e56_lcm_gcd', 'e56_dec_mul', 'e56_dec_div'], boss: ['e56_dec_div', 'e56_dec_mul'], enemies: ['🐺', '🦊', '🐗'], bossEmoji: '🐻', bg: 'linear-gradient(#ecfccb, #86efac)' },
+      { id: 'bunsu', name: '分数の泉', types: ['e56_frac_reduce', 'e56_frac_add', 'e56_frac_sub'], boss: ['e56_frac_add', 'e56_frac_sub'], enemies: ['🐸', '🦆', '🐟'], bossEmoji: '🐊', bg: 'linear-gradient(#e0f2fe, #7dd3fc)' },
+      { id: 'bunsu2', name: '分数の山', types: ['e56_frac_mul', 'e56_frac_div'], boss: ['e56_frac_div', 'e56_frac_mul'], enemies: ['🦅', '🐐', '🐏'], bossEmoji: '🦍', bg: 'linear-gradient(#f5f5f4, #d6d3d1)' },
+      { id: 'hi', name: '比と割合の塔', types: ['e56_ratio', 'e56_ratio_eq', 'e56_percent'], boss: ['e56_percent', 'e56_ratio_eq', 'e56_ratio'], enemies: ['👾', '🤖', '👻'], bossEmoji: '👽', bg: 'linear-gradient(#ede9fe, #c4b5fd)' },
+      { id: 'all', name: 'まぜこぜ大決戦', types: TYPES.map(t => t.id), boss: ['e56_frac_div', 'e56_percent', 'e56_dec_div'], enemies: ['🐺', '🐸', '🦅', '👾'], bossEmoji: '🐉', bg: 'linear-gradient(#fef9c3, #fdba74)' },
+    ],
+  };
+})();
+</script>
+<script>
+// 中1 の問題の型とエリア。
+// 型：{ id, name, think: 考える時間の目安（秒）, gen(r) → { text, kind, answer, traps } }
+//   text は問題の式（書き方は mathexpr.js の pretty を参照）、kind は 'num' | 'expr' | 'eq'、answer は答えの式（最も簡単な形）
+//   traps はよくあるまちがいで出る答え（同じ答えを打つと、その型を苦手として記録する。4択の choices.js でも使う）
+// エリア（ステージ）：{ id, name, types: 出す型（前ほど序盤に多い）, boss: ボスで出す型, enemies, bossEmoji, bg }。id が all のステージはほかを全部クリアすると開く
+window.MD = window.MD || {};
+MD.STAGES = MD.STAGES || {};
+(() => {
+  const ri = (r, a, b) => a + Math.floor(r() * (b - a + 1));
+  const pick = (r, list) => list[Math.floor(r() * list.length)];
+  const sgn = r => (r() < 0.5 ? -1 : 1);
+  const nz = (r, a, b) => sgn(r) * ri(r, a, b);
+  const pn = n => (n < 0 ? `(${n})` : `${n}`);
+  const sp = n => (n > 0 ? `(+${n})` : `(${n})`);
+  const ev = text => MD.expr.parse(text).toString();
+  // まちがいの選択肢を答えの形に直す（数・式の文字列）。0 でわるものなどは捨てる
+  const T = list => list.map(x => { try { return ev(String(x)); } catch (e) { return null; } }).filter(x => x !== null);
+  const num = (text, traps = []) => ({ text, kind: 'num', answer: ev(text), traps: T(traps) });
+  const eq = (text, answer, traps = [], raw = []) => ({ text, kind: 'eq', answer: ev(String(answer)), traps: [...T(traps), ...raw] });
+  const expr = (text, traps) => ({ text, kind: 'expr', answer: ev(text), traps: T(traps) });
+  // 一次式 ax + b の文字列（a, b は整数）
+  const lin = (a, b, v = 'x') => {
+    const head = a === 1 ? v : a === -1 ? `-${v}` : a ? `${a}${v}` : '';
+    if (!b) return head || '0';
+    return head ? `${head} ${b > 0 ? '+' : '-'} ${Math.abs(b)}` : `${b}`;
+  };
+  const coef = k => (k === 1 ? '' : k === -1 ? '-' : `${k}`);
+  // 分数 n/d をそのまま（約分しないで）書く。約分できるときだけ「おしい」の選択肢になる
+  const rawFrac = (n, d) => (d < 0 ? rawFrac(-n, -d) : MD.expr.gcd(n, d) > 1 && d !== 1 && n % d ? [`${n}/${d}`] : []);
+
+  const TYPES = [
+    { id: 'j1_add', name: '正負の数のたし算・ひき算', think: 10, gen(r) {
+      const ns = [nz(r, 1, 12), nz(r, 1, 12), nz(r, 1, 12)].slice(0, ri(r, 2, 3));
+      let text, terms;
+      if (r() < 0.5) {
+        const ops = ns.map((_, i) => (i ? pick(r, [1, -1]) : 1));
+        text = ns.map((n, i) => (i ? (ops[i] > 0 ? ' + ' : ' - ') : '') + sp(n)).join('');
+        terms = ns.map((n, i) => n * ops[i]);
+      } else {
+        text = ns.map((n, i) => (i ? (n > 0 ? ' + ' : ' - ') + Math.abs(n) : `${n}`)).join('');
+        terms = ns;
+      }
+      const ans = terms.reduce((x, y) => x + y, 0);
+      // 符号を1つまちがえた答え
+      return num(text, [...terms.map(t => ans - 2 * t), -ans]);
+    } },
+    { id: 'j1_mul', name: '正負の数のかけ算・わり算', think: 12, gen(r) {
+      const f = ri(r, 0, 3);
+      if (f === 0) { const a = nz(r, 2, 12), b = nz(r, 2, 9); return num(`${pn(a)} * ${pn(b)}`, [-a * b, a + b, -(a + b)]); }
+      if (f === 1) { const b = nz(r, 2, 9), q = nz(r, 2, 9); return num(`${pn(b * q)} / ${pn(b)}`, [-q, b * q - b, b * q * b]); }
+      if (f === 2) { const c = nz(r, 2, 6), k = nz(r, 1, 5), e = nz(r, 2, 6); return num(`${pn(c * k)} * ${pn(e)} / ${pn(c)}`, [-k * e, c * k * e * c, `${c * k}/${c * e}`]); }
+      // 答えが分数になるわり算
+      let a, b;
+      do { a = nz(r, 1, 12); b = nz(r, 2, 12); } while (a % b === 0);
+      const q = num(`${pn(a)} / ${pn(b)}`, [`${-a}/${b}`, `${b}/${a}`, `${-b}/${a}`]);
+      q.traps.push(...rawFrac(a, b));
+      return q;
+    } },
+    { id: 'j1_mix', name: '四則のまじった計算', think: 16, gen(r) {
+      const [a, b, c, d] = [nz(r, 1, 9), nz(r, 1, 9), nz(r, 2, 9), nz(r, 2, 9)];
+      // 計算の順番・符号のまちがい
+      return pick(r, [
+        () => num(`${a} + ${pn(b)} * ${pn(c)}`, [(a + b) * c, a - b * c, -(a + b * c)]),
+        () => num(`${a} - ${pn(b * c)} / ${pn(c)}`, [`(${a} - ${b * c}) / ${c}`, a + b, -(a - b)]),
+        () => num(`(${a} + ${pn(b)}) * ${pn(c)}`, [a + b * c, (a - b) * c, -(a + b) * c]),
+        () => num(`${pn(a)} * ${pn(b)} - ${pn(c)} * ${pn(d)}`, [a * b + c * d, (a * b - c) * d, -a * b - c * d]),
+        () => num(`${pn(b * c)} / ${pn(c)} + ${pn(a)} * ${pn(d)}`, [(b + a) * d, b - a * d, -b + a * d]),
+      ])();
+    } },
+    { id: 'j1_pow', name: '累乗をふくむ計算', think: 14, gen(r) {
+      const a = ri(r, 2, 9), b = ri(r, 2, 5), c = nz(r, 2, 9), t = ri(r, 2, 4), d = ri(r, 1, 20);
+      const text = pick(r, [
+        () => `${pick(r, ['', '-'])}(-${a})^2`,
+        () => `-${a}^2 ${pick(r, ['+', '-'])} ${d}`,
+        () => `(-${t})^3 ${pick(r, ['+', '-'])} ${d}`,
+        () => `${pn(c)} * (-${b})^2`,
+        () => `-${a}^2 + (-${b})^2`,
+        () => `${pn(c)} - (-${b})^2`,
+        () => `${pn(c * b * b)} / (-${b})^2`,
+        () => `(-${b})^2 * ${pn(c)} - ${d}`,
+      ])();
+      // (-a)^2 と -a^2 の取りちがえ、累乗をかけ算とまちがえる
+      const swap = text.replace(/\(-(\d+)\)\^/g, '§$1^').replace(/(^|[^(§\d])-(\d+)\^/g, '$1(-$2)^').replace(/§(\d+)\^/g, '-$1^');
+      const times = text.replace(/\^(\d)/g, ' * $1');
+      return num(text, [swap, times, `-(${text})`]);
+    } },
+    { id: 'j1_lin_add', name: '一次式のたし算・ひき算', think: 16, gen(r) {
+      const v = pick(r, ['x', 'x', 'a', 'y']);
+      let a, b, c, d, minus;
+      do { [a, b, c, d] = [nz(r, 1, 9), nz(r, 1, 9), nz(r, 1, 9), nz(r, 1, 9)]; minus = r() < 0.5; } while (a === (minus ? c : -c));
+      const s = minus ? -1 : 1;
+      // かっこの前の − を一部の項にしかかけないまちがい
+      return expr(`(${lin(a, b, v)}) ${minus ? '-' : '+'} (${lin(c, d, v)})`,
+        [lin(a + s * c, b - s * d, v), lin(a - s * c, b + s * d, v), lin(-(a + s * c), b + s * d, v)]);
+    } },
+    { id: 'j1_lin_mul', name: '一次式と数のかけ算・わり算', think: 14, gen(r) {
+      const v = pick(r, ['x', 'x', 'a', 'y']), k = nz(r, 2, 6), a = nz(r, 1, 6), b = nz(r, 1, 9);
+      // 片方の項にしかかけない・わらないまちがい
+      if (r() < 0.6) return expr(`${coef(k)}(${lin(a, b, v)})`, [lin(k * a, b, v), lin(k * a, -k * b, v), lin(a, k * b, v)]);
+      return expr(`(${lin(a * k, b * k, v)}) / ${pn(k)}`, [lin(a, k * b, v), lin(a, -b, v), lin(-a, b, v)]);
+    } },
+    { id: 'j1_lin_mix', name: 'かっこのある一次式の計算', think: 22, gen(r) {
+      const v = pick(r, ['x', 'x', 'a', 'y']);
+      let k1, k2, a, b, c, d, minus;
+      do {
+        [k1, k2, a, b, c, d] = [ri(r, 2, 5), ri(r, 2, 5), nz(r, 1, 5), nz(r, 1, 9), nz(r, 1, 5), nz(r, 1, 9)];
+        minus = r() < 0.5;
+      } while (k1 * a === (minus ? k2 * c : -k2 * c));
+      const s = minus ? -1 : 1, X = k1 * a + s * k2 * c;
+      return expr(`${k1}(${lin(a, b, v)}) ${minus ? '-' : '+'} ${k2}(${lin(c, d, v)})`,
+        [lin(X, k1 * b - s * k2 * d, v), lin(X, k1 * b + s * d, v), lin(k1 * a - s * k2 * c, k1 * b + s * k2 * d, v)]);
+    } },
+    { id: 'j1_eq1', name: '一次方程式', think: 20, gen(r) {
+      const x = nz(r, 1, 9), f = ri(r, 0, 2);
+      // 移項で符号を変えわすれる・わる数をまちがえる
+      if (f === 0) { const b = nz(r, 1, 9), c = x + b; return eq(`x ${b > 0 ? '+' : '-'} ${Math.abs(b)} = ${c}`, x, [c + b, -x, b - c - b]); }
+      const a = nz(r, 2, 9), b = nz(r, 1, 15), c0 = a * x + b;
+      if (f === 1) return eq(`${lin(a, b)} = ${c0}`, x, [`(${c0} + ${b}) / ${a}`, `${c0} / ${a} - ${b}`, -x]);
+      let c; do { c = nz(r, 1, 9); } while (c === a);
+      const d = (a - c) * x + b;
+      return eq(`${lin(a, b)} = ${lin(c, d)}`, x, [`(${d} - ${b}) / (${a + c})`, `(${d} + ${b}) / (${a - c})`, -x]);
+    } },
+    { id: 'j1_eq2', name: 'かっこ・分数の答えのある一次方程式', think: 28, gen(r) {
+      if (r() < 0.3) {
+        // 答えが分数になる：逆数・符号・約分わすれ
+        let a, b; do { a = ri(r, 2, 9); b = nz(r, 1, 12); } while (b % a === 0);
+        return eq(`${a}x = ${b}`, `${b}/${a}`, [`${a}/${b}`, `${-b}/${a}`, b - a], rawFrac(b, a));
+      }
+      const x = nz(r, 1, 9), k1 = nz(r, 2, 5), b = nz(r, 1, 6);
+      let k2; do { k2 = nz(r, 1, 5); } while (k2 === k1);
+      const e = k1 * (x + b) - k2 * x;
+      // かっこの中の数にかけわすれる・移項の符号のまちがい
+      return eq(`${coef(k1)}(${lin(1, b)}) = ${lin(k2, e)}`, x,
+        [`(${e} - ${b}) / (${k1 - k2})`, `(${e} + ${k1 * b}) / (${k1 - k2})`, `(${e} - ${k1 * b}) / (${k1 + k2})`]);
+    } },
+    { id: 'j1_ratio', name: '比例式', think: 16, gen(r) {
+      let p, q; do { p = ri(r, 1, 9); q = ri(r, 1, 9); } while (p === q || MD.expr.gcd(p, q) !== 1);
+      const m1 = ri(r, 1, 5); let m2; do { m2 = ri(r, 1, 6); } while (m2 === m1);
+      const vals = [p * m1, q * m1, p * m2, q * m2], at = ri(r, 0, 3);
+      const s = vals.map((n, i) => (i === at ? 'x' : `${n}`));
+      // かけ合わせる組をまちがえる
+      const [u, v, w] = vals.filter((_, i) => i !== at);
+      return eq(`${s[0]} : ${s[1]} = ${s[2]} : ${s[3]}`, vals[at], [`${u * v}/${w}`, `${u * w}/${v}`, `${v * w}/${u}`]);
+    } },
+  ];
+
+  MD.STAGES.j1 = {
+    types: TYPES,
+    areas: [
+      { id: 'seifu', name: '正負の谷', types: ['j1_add', 'j1_mul'], boss: ['j1_mul', 'j1_add'], enemies: ['🦇', '🐍', '🦂'], bossEmoji: '🐲', bg: 'linear-gradient(#e0f2fe, #a7f3d0)' },
+      { id: 'shisoku', name: '四則の塔', types: ['j1_mix', 'j1_pow'], boss: ['j1_mix', 'j1_pow'], enemies: ['👻', '🧟', '🦉'], bossEmoji: '🧙', bg: 'linear-gradient(#ede9fe, #c4b5fd)' },
+      { id: 'moji', name: '文字式の洞くつ', types: ['j1_lin_add', 'j1_lin_mul', 'j1_lin_mix'], boss: ['j1_lin_mix'], enemies: ['🕷️', '🦀', '🐙'], bossEmoji: '🦑', bg: 'linear-gradient(#e7e5e4, #a8a29e)' },
+      { id: 'houtei', name: '方程式の城', types: ['j1_eq1', 'j1_ratio', 'j1_eq2'], boss: ['j1_eq2', 'j1_ratio'], enemies: ['💀', '🤖', '👺'], bossEmoji: '👹', bg: 'linear-gradient(#fee2e2, #fca5a5)' },
+      { id: 'all', name: 'まぜこぜ大決戦', types: TYPES.map(t => t.id), boss: ['j1_mix', 'j1_lin_mix', 'j1_eq2'], enemies: ['🦇', '👻', '🕷️', '💀'], bossEmoji: '🐉', bg: 'linear-gradient(#fef9c3, #fdba74)' },
+    ],
+  };
+})();
+</script>
+<script>
+const { esc, weighted } = MQ.util;
+const { $, show, visible, bind } = MQ.ui;
+const { judge, pretty } = MD.expr;
+
+const STAGES = [
+  { id: 'e56', name: '小5・6', desc: '小数・分数・比・割合' },
+  { id: 'j1', name: '中1', desc: '正負の数・文字式・一次方程式' },
+  { id: 'j2', name: '中2', desc: '式の計算・連立方程式' },
+  { id: 'j3', name: '中3', desc: '展開・因数分解・平方根' },
+].map(s => ({ ...s, data: MD.STAGES[s.id] || null }));
+
+const GOAL = 12, MAX_ON = 3, LANES = 4, WALL = 3, SPECIAL = 6;
+const CROSS = 2.2, NEW_SLOW = 1.25, MASTER = 2, MASTER_MAX = 3, WEAK_BONUS = 1.5;
+const PACE = { start: 1, slower: 1.15, faster: 0.94, min: 0.7, max: 1.6, quick: 0.4 };
+const BOSS = { hp: 5, time: 1.4, rage: 0.7, rageAt: 2, counter: 0.3, score: 2 };
+const LOAD = 40, SPAWN_GAP = 1500, RETRY_SHARE = 0.15, RETRY_MAX = 10, REVEAL_MS = 4000;
+const TICK = 50, DANGER_P = 0.8;
+
+// ---- 保存（プレイヤー一覧と設定はシリーズ共通、記録はこのゲーム用） ----
+const GAME_ID = 'math_defense';
+const DATA = MQ.gameKit.data(MQ.gameStore(GAME_ID, 2, () => ({ players: {}, rankings: {} })),
+  { maps: ['weak', 'retry', 'best', 'stars', 'mastery'], stats: { plays: 0, bestScore: 0, maxCombo: 0, defeated: 0 } });
+const { save, profileOf, rankList } = DATA;
+const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+const sub = (o, k) => (o[k] = obj(o[k]));
+const retryOf = (p, st) => (p.retry[st] = Array.isArray(p.retry[st]) ? p.retry[st] : []);
+
+let curNick = null, selStage = 'j1', rankTab = null, g = null, lastEntry = null, nextArea = null;
+
+const stageOf = id => STAGES.find(s => s.id === id);
+const playable = STAGES.filter(s => s.data);
+const areasOf = st => stageOf(st).data.areas;
+const areaOf = (st, id) => areasOf(st).find(a => a.id === id);
+const typeOf = (st, id) => stageOf(st).data.types.find(t => t.id === id);
+const areaKey = (st, a) => `${st}:${a}`;
+const areaLabel = (st, a) => `${stageOf(st).name} ${areaOf(st, a).name}`;
+const curProfile = () => profileOf(curNick || '\u0000');
+const starsOf = (p, st, a) => Math.max(0, Math.min(3, Number(p.stars[areaKey(st, a)]) || 0));
+
+// まぜこぜ（id 'all'）はほかを全部クリアすると、ほかは1つ前をクリアすると開く
+function unlocked(p, st, a) {
+  const list = areasOf(st), i = list.findIndex(x => x.id === a);
+  if (i <= 0) return true;
+  if (a === 'all') return list.every(x => x.id === 'all' || starsOf(p, st, x.id) > 0);
+  return starsOf(p, st, list[i - 1].id) > 0;
+}
+// つづきから：開いていて星3でない最初のステージ（全部星3なら最後）
+function suggested(p, st) {
+  const open = areasOf(st).filter(a => unlocked(p, st, a.id));
+  return (open.find(a => starsOf(p, st, a.id) < 3) || open[open.length - 1]).id;
+}
+const starText = n => '★'.repeat(n) + '☆'.repeat(3 - n);
+
+// ---- タイトル ----
+const PREFS = MQ.gameKit.prefs([
+  { key: 'stage', get: () => selStage, set: x => { selStage = x; }, ok: x => !!(stageOf(x) && stageOf(x).data) },
+]);
+function selectPlayer(name) {
+  curNick = name;
+  MQ.series.select(name);
+  PREFS.apply(profileOf(name).prefs);
+}
+function savePrefs() {
+  if (!curNick) return;
+  profileOf(curNick, true).prefs = PREFS.collect();
+  save();
+}
+const picker = MQ.playerPicker({
+  current: () => curNick,
+  onChange(name, isNew) {
+    if (isNew) profileOf(name, true);
+    selectPlayer(name);
+    if (isNew) savePrefs();
+    refreshTitle();
+  },
+});
+
+function renderSelect() {
+  const p = curProfile();
+  $('#stages').innerHTML = STAGES.map(s =>
+    `<button class="level${s.id === selStage ? ' sel' : ''}" data-id="${s.id}"${s.data ? '' : ' disabled'}><b>${s.name}</b><span>${s.desc}</span>` +
+    `${s.data ? '' : '<small>じゅんび中</small>'}</button>`).join('');
+  bind('#stages .level', b => { selStage = b.dataset.id; savePrefs(); refreshTitle(); });
+  $('#areas').innerHTML = areasOf(selStage).map(a => {
+    const open = unlocked(p, selStage, a.id), n = starsOf(p, selStage, a.id), best = p.best[areaKey(selStage, a.id)];
+    return `<button class="area${open ? '' : ' locked'}" data-id="${a.id}" style="--bg-area:${a.bg}"${open && curNick ? '' : ' disabled'}>` +
+      `<span class="e">${open ? a.enemies[0] + a.bossEmoji : '🔒'}</span><b>${esc(a.name)}</b>` +
+      `<span class="stars">${starText(n)}</span><span>${open ? (best ? `ベスト ${best}` : `${a.types.length} 種類の問題`) : '前のステージをクリアすると開く'}</span></button>`;
+  }).join('');
+  bind('#areas .area', b => startGame(b.dataset.id));
+  $('#startBtn').disabled = !curNick;
+  $('#startNote').textContent = curNick ? `${areaOf(selStage, suggested(p, selStage)).name}（Enterでもスタート）` : 'まずプレイヤーをとうろくしてね';
+}
+function refreshTitle() { picker.render(); renderSelect(); }
+
+function renderRanking() {
+  const st = stageOf(selStage);
+  if (!rankTab || !areaOf(st.id, rankTab)) rankTab = st.data.areas[0].id;
+  MQ.gameKit.tabs('#rankTabs', st.data.areas.map(a => ({ id: a.id, name: esc(a.name) })), rankTab, v => { rankTab = v; renderRanking(); });
+  MQ.gameKit.rankTable('#rankTable', rankList(areaKey(st.id, rankTab)), lastEntry, [
+    ['スコア', r => r.score, true], ['星', r => starText(r.stars || 0)], ['一回で正解', r => `${r.acc}%`, true]]);
+}
+
+const { render: renderSettings } = MQ.gameKit.settings({
+  data: DATA, gameId: GAME_ID, name: 'けいさんディフェンス', what: '星・ベスト・苦手・ランキング',
+  note: p => `ベストスコア ${p.stats.bestScore}・星 ${Object.values(p.stars).reduce((a, b) => a + (Number(b) || 0), 0)}`,
+  onCleared: n => { if (n === null || n === curNick) lastEntry = null; },
+});
+
+const SCREENS = {
+  rank: () => { rankTab = suggested(curProfile(), selStage); renderRanking(); },
+  howto: () => document.querySelectorAll('#howto [data-pretty]').forEach(el => { el.innerHTML = pretty(el.dataset.pretty); }),
+  settings: renderSettings,
+  records: renderRecords,
+};
+function openScreen(id) { SCREENS[id](); show(id); }
+
+// きろく（共通部品 MQ.recordView）：なれた型（続けて正解した型）の数と、苦手な型
+function renderRecords() {
+  const p = curProfile();
+  MQ.recordView.render($('#recView'), {
+    name: curNick, game: GAME_ID, stages: playable.map(s => ({ id: s.id, name: s.name })), stage: selStage,
+    learnTitle: 'なれた問題の型', learn: playable.map(s => ({ label: s.name, got: s.data.types.filter(t => (sub(p.mastery, s.id)[t.id] || 0) >= MASTER).length, total: s.data.types.length })),
+    weakTitle: '苦手な問題の型',
+    weak: st => { const w = sub(p.weak, st); return Object.keys(w).filter(id => w[id] > 0 && typeOf(st, id)).sort((a, b) => w[b] - w[a]).map(id => ({ q: typeOf(st, id).name, a: '', n: w[id] })); },
+  });
+}
+
+// ---- 出題 ----
+const weakOf = () => sub(g.p.weak, g.stage);
+const masteryOf = () => sub(g.p.mastery, g.stage);
+// 型は苦手ほど出やすく、序盤はステージの最初の型を多めにする
+function pickType(ids) {
+  const w = weakOf();
+  return weighted(ids, id => MQ.review.weight(w, id) * (g.defeated < 3 && id === ids[0] && ids.length > 1 ? 2 : 1));
+}
+// 画面の敵 others のどれかと答えが重なる（片方の答えがもう片方で正解・おしいになる）か
+const sameAnswer = (a, b) => { try { return judge(a, b.answer).result !== 'ng' || judge(b, a.answer).result !== 'ng'; } catch (e) { return true; } };
+function makeProblem(ids, others = []) {
+  const ok = q => !g.seen.has(q.text) && !others.some(o => sameAnswer(q, o));
+  const retry = retryOf(g.p, g.stage).filter(q => ids.includes(q.type) && typeOf(g.stage, q.type) && ok(q));
+  if (retry.length && Math.random() < RETRY_SHARE) { g.seen.add(retry[0].text); return retry[0]; }
+  for (let i = 0; i < 30; i++) {
+    const type = pickType(ids);
+    try {
+      const q = { type, ...typeOf(g.stage, type).gen(Math.random) };
+      if (!ok(q) && i < 29) continue;
+      g.seen.add(q.text);
+      return q;
+    } catch (e) { /* 生成に失敗した型は飛ばして引き直す */ }
+  }
+  return null;
+}
+
+// ---- プレイ ----
+const fx = MQ.fx.attach($('#field')), FX = MQ.battle.effects(fx);
+const pad = MD.answerPad.create($('#ans'), $('#pad'), pretty, {
+  submit: () => submit(),
+  special: () => special(),
+  change: v => { if (v && $('#msg').className !== 'ok') setMsg('', ''); },
+});
+// テンキーに足すキー：そのステージで答えに使う記号・文字（答えの値を明かさないよう、ステージごとに決める）
+const PAD_EXTRA = [':', 'x', 'a', 'y', '+'];
+function padKeys(st, area) {
+  const used = new Set(), r = MQ.util.seededRandom(area.id);
+  new Set([...area.types, ...area.boss]).forEach(id => {
+    for (let i = 0; i < 40; i++) {
+      try { [...typeOf(st, id).gen(r).answer].forEach(c => used.add(c)); } catch (e) { /* 生成できない回は飛ばす */ }
+    }
+  });
+  return PAD_EXTRA.filter(k => used.has(k));
+}
+const SHOT_COLORS = ['#67e8f9', '#fb923c', '#f472b6', '#facc15'];
+const comboTier = c => Math.min(Math.floor(c / 10), 3);
+const banner = (text, cls) => MQ.battle.banner($('#banner'), text, cls);
+const wait = (ms, fn) => g.tl.wait(ms, fn);
+const live = () => g.foes.filter(f => !f.dead);
+const load = () => live().reduce((s, f) => s + f.think, 0);
+const isBoss = () => g.phase === 'boss';
+const raging = () => g.bossHp > 0 && g.bossHp <= BOSS.rageAt;
+
+function startGame(areaId) {
+  if (!curNick) { show('title'); refreshTitle(); $('#nick').focus(); return; }
+  const p = profileOf(curNick, true);
+  const area = areaOf(selStage, areaId || suggested(p, selStage));
+  if (!unlocked(p, selStage, area.id)) return;
+  MQ.sound.unlock();
+  if (g) stopGame();
+  g = {
+    stage: selStage, area, p, nick: curNick, tl: MQ.battle.timeline(), timer: null,
+    phase: 'count', paused: false, foes: [], fid: 0, spawned: 0, defeated: 0, faced: 0, firstTry: 0, solved: 0, conquered: 0, lastSpawn: -1e9, t: 0,
+    wall: WALL, score: 0, combo: 0, maxCombo: 0, charge: 0, pace: PACE.start, bossHp: 0, missed: [], seen: new Set(), revealUntil: 0,
+  };
+  MQ.series.touch(curNick);
+  save();
+  fx.clear();
+  const f = $('#field');
+  f.style.setProperty('--area-bg', area.bg);
+  f.classList.remove('fx-danger', 'bossfight', 'rage');
+  $('#areaName').textContent = areaLabel(g.stage, area.id);
+  $('#roadBoss').textContent = area.bossEmoji;
+  $('#foes').innerHTML = '';
+  $('#castle').className = '';
+  pad.clear(); pad.layout(padKeys(g.stage, area)); pad.enable(true); $('#reveal').innerHTML = ''; $('#fmt').innerHTML = ''; setMsg('', '');
+  $('#pause').classList.add('hidden');
+  updateHud();
+  show('game');
+  g.timer = setInterval(tick, TICK);
+  if (!p.tutored) { $('#intro').classList.remove('hidden'); g.phase = 'intro'; $('#introBtn').focus(); return; }
+  countdown(3);
+}
+function closeIntro() {
+  if (!g || g.phase !== 'intro') return;
+  g.p.tutored = true;
+  save();
+  $('#intro').classList.add('hidden');
+  g.phase = 'count';
+  countdown(3);
+}
+const countdown = n => MQ.battle.countdown($('#count'), n, wait, () => { g.phase = 'fight'; MQ.sound.area(); });
+
+// 同時に出す数：はじめは1体、倒すにつれて増やす
+const maxOn = () => (g.defeated < 1 ? 1 : g.defeated < 3 ? 2 : MAX_ON);
+function freeLane() {
+  const used = new Set(live().map(f => f.lane));
+  const free = [...Array(LANES).keys()].filter(i => !used.has(i));
+  return free.length ? free[Math.floor(Math.random() * free.length)] : -1;
+}
+
+// 重い問題（考える時間の目安 think の合計が LOAD をこえる組み合わせ）は同時に出さない
+function spawn() {
+  g.lastSpawn = g.t;
+  const lane = freeLane();
+  if (lane < 0) return;
+  const room = LOAD - load(), ids = g.area.types.filter(id => !live().length || typeOf(g.stage, id).think <= room);
+  if (!ids.length) return;
+  const q = makeProblem(ids, live().map(f => f.q));
+  if (!q) return;
+  const t = typeOf(g.stage, q.type), weak = (weakOf()[q.type] || 0) > 0, fresh = (masteryOf()[q.type] || 0) < MASTER;
+  const f = { id: ++g.fid, q, lane, elapsed: 0, dur: t.think * CROSS * 1000 * g.pace * (fresh ? NEW_SLOW : 1), think: t.think, weak, missed: false, last: '', dead: false };
+  f.size = t.think <= 12 ? 's' : t.think <= 18 ? 'm' : 'l';
+  g.foes.push(f);
+  g.spawned++;
+  g.faced++;
+  const el = document.createElement('div');
+  el.className = `foe ${f.size}${weak ? ' weak' : ''} enter`;
+  el.dataset.id = f.id;
+  el.dataset.expr = q.calc || q.text;
+  el.dataset.kind = q.kind;
+  el.style.setProperty('--lane', lane);
+  el.style.setProperty('--p', 0);
+  el.innerHTML = `<span class="face">${g.area.enemies[g.spawned % g.area.enemies.length]}</span><span class="card">${problemHtml(q)}</span>`;
+  $('#foes').appendChild(el);
+  f.el = el;
+  renderFmt();
+}
+const problemHtml = q => {
+  const ask = q.ask || (q.kind === 'eq' ? (q.box ? '' : 'x は？') : '');
+  return `<span class="math">${mathHtml(q, q.text)}</span>${ask ? `<small>${esc(ask)}</small>` : ''}`;
+};
+
+// 入力欄の下の書き方の見本（いま出ている問題の種類から）
+function renderFmt() {
+  const out = new Set();
+  live().forEach(({ q }) => {
+    if (q.kind === 'ratio') out.add('比は 2:3');
+    else if (q.kind === 'expr') out.add('文字式は 3x-2');
+    else if (q.kind === 'eq') out.add(q.box ? '□ は数だけ' : '方程式は x=4 か 4');
+    else if (q.dec) out.add('小数は 2.5');
+    else out.add(g.stage === 'e56' ? '分数は 3/4' : '負の数は -3、分数は 3/4');
+  });
+  $('#fmt').innerHTML = [...out].map(t => `<span>${esc(t)}</span>`).join('');
+}
+
+function tick() {
+  if (!g || g.paused || g.phase === 'over') return;
+  if (g.phase === 'intro') return;
+  g.t += TICK;
+  const busy = g.tl.step(TICK);
+  if (g.revealUntil && g.t >= g.revealUntil) { g.revealUntil = 0; $('#reveal').innerHTML = ''; }
+  if (busy && g.phase !== 'fight' && g.phase !== 'boss') return;
+  if (g.phase === 'fight') {
+    const n = live().length;
+    if (n < maxOn() && n < GOAL - g.defeated && g.t - g.lastSpawn >= (n ? SPAWN_GAP : 400)) spawn();
+    let danger = false;
+    for (const f of live()) {
+      f.elapsed += TICK;
+      const p = Math.min(f.elapsed / f.dur, 1);
+      f.el.classList.remove('enter');
+      f.el.style.setProperty('--p', p);
+      if (p >= DANGER_P) danger = true;
+      if (p >= 1) reachCastle(f);
+    }
+    $('#field').classList.toggle('fx-danger', danger);
+  } else if (g.phase === 'boss' && g.boss && !g.boss.dead && !busy) {
+    const f = g.boss;
+    f.elapsed += TICK;
+    const p = Math.min(f.elapsed / f.dur, 1);
+    f.el.style.setProperty('--c', p);
+    f.el.classList.toggle('charging', p >= 0.75);
+    if (p >= 1) bossAttack();
+  }
+}
+
+function updateHud() {
+  MQ.battle.segs($('#wall'), WALL, g.wall);
+  $('#combo').textContent = g.combo;
+  $('#score').textContent = g.score;
+  $('#castle').className = g.wall < WALL ? `d${WALL - g.wall}` : '';
+  $('#road').style.setProperty('--r', Math.min(g.defeated / GOAL, 1));
+  $('#road').classList.toggle('boss', isBoss());
+  const ready = g.charge >= SPECIAL;
+  $('#gauge').style.setProperty('--g', Math.min(g.charge / SPECIAL, 1));
+  $('#specialBtn').classList.toggle('ready', ready);
+  $('#specialBtn').disabled = !ready;
+}
+function setMsg(text, cls) { const m = $('#msg'); m.textContent = text; m.className = cls; }
+
+// 大砲をねらう敵に向けて撃つ。kind は 'hit' | 'crack' | 'miss'
+function fire(f, kind, onHit) {
+  const c = $('#cannon'), a = fx.center(c);
+  const b = f ? fx.center(f.el.querySelector('.face')) : { x: a.x + 600, y: a.y - 160 };
+  c.style.setProperty('--aim', `${Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI}deg`);
+  MQ.battle.replay(c, 'fire');
+  const color = kind === 'hit' ? SHOT_COLORS[comboTier(g.combo)] : kind === 'crack' ? '#fde047' : '#94a3b8';
+  const run = g;
+  fx.shot(a.x + 20, a.y - 6, b.x, b.y, { color, size: kind === 'hit' ? 6 + comboTier(g.combo) * 2 : 5, ms: 220,
+    onHit: () => { if (g === run && onHit) onHit(b); } });
+}
+function flashFoe(f, cls) { f.el.classList.remove('hurt', 'cracked'); void f.el.offsetWidth; f.el.classList.add(cls); }
+
+// その敵を苦手として記録する（1体につき1回）
+function markMissed(f, your) {
+  if (f.missed) return;
+  f.missed = true;
+  MQ.review.miss(weakOf(), f.q.type);
+  masteryOf()[f.q.type] = 0;
+  const list = retryOf(g.p, g.stage);
+  if (!list.some(q => q.text === f.q.text)) {
+    list.unshift(f.q);
+    if (list.length > RETRY_MAX) list.length = RETRY_MAX;
+  }
+  g.missed.push({ q: f.q, your });
+  save();
+}
+
+function submit() {
+  if (!g || g.paused || (g.phase !== 'fight' && g.phase !== 'boss')) return;
+  const raw = pad.value();
+  if (!raw.trim()) return;
+  const targets = isBoss() ? (g.boss && !g.boss.dead ? [g.boss] : []) : live();
+  if (!targets.length) return;
+  const rs = targets.map(f => { try { return judge(f.q, raw); } catch (e) { return { result: 'syntax', msg: '書き方を確かめてね' }; } });
+  const at = res => rs.findIndex(r => r.result === res);
+  if (at('ok') >= 0) { pad.clear(); return defeat(targets[at('ok')]); }
+  if (at('close') >= 0) {
+    const f = targets[at('close')];
+    setMsg(rs[at('close')].msg, 'close');
+    MQ.sound.pass();
+    fire(f, 'crack', b => { flashFoe(f, 'cracked'); fx.burst(b.x, b.y, { color: '#fde047', n: 8, size: 2 }); fx.text(b.x, b.y - 36, 'ピシッ！', { color: '#fde047', size: 22 }); });
+    return;
+  }
+  if (rs.every(r => r.result === 'syntax')) { setMsg(rs[0].msg || '書き方を確かめてね', 'syntax'); return; }
+  wrong(raw, targets);
+}
+
+// どの敵にも合わない答え。よくあるまちがいと同じなら、その敵の型を苦手にする
+function wrong(raw, targets) {
+  g.combo = 0;
+  MQ.sound.miss();
+  const trapped = targets.find(f => (f.q.traps || []).some(t => { try { return judge({ ...f.q, answer: t }, raw).result === 'ok'; } catch (e) { return false; } }));
+  if (trapped) markMissed(trapped, raw);
+  if (isBoss()) counterAttack(raw);
+  fire(trapped || null, 'miss', b => fx.burst(b.x, b.y, { color: '#94a3b8', n: 6, size: 2 }));
+  if (!isBoss()) setMsg(trapped ? 'ちがうよ。よくあるまちがいかも？ もう一度！' : 'どの敵の答えでもないよ。もう一度！', 'ng');
+  MQ.battle.replay($('#ans'), 'shake');
+  pad.select();
+  updateHud();
+}
+
+function points(f) {
+  const rest = 1 - f.elapsed / f.dur;
+  return Math.round(f.think * 10 * (1 + Math.max(rest, 0)) * (1 + Math.min(g.combo, 20) * 0.05) * (f.weak ? WEAK_BONUS : 1));
+}
+function defeat(f) {
+  const clean = !f.missed;
+  g.solved++;
+  g.combo++;
+  g.maxCombo = Math.max(g.maxCombo, g.combo);
+  if (clean) {
+    g.firstTry++;
+    if (MQ.review.hit(weakOf(), f.q.type)) g.conquered++;
+    const m = masteryOf();
+    m[f.q.type] = Math.min((m[f.q.type] || 0) + 1, MASTER_MAX);
+    const list = retryOf(g.p, g.stage), i = list.findIndex(q => q.text === f.q.text);
+    if (i >= 0) list.splice(i, 1);
+  }
+  if (f.elapsed < f.dur * PACE.quick) g.pace = Math.max(PACE.min, g.pace * PACE.faster);
+  g.charge = Math.min(g.charge + 1, SPECIAL);
+  const pts = Math.round(points(f) * (f.boss ? BOSS.score : 1));
+  g.score += pts;
+  const tier = comboTier(g.combo);
+  MQ.sound.key(g.combo, tier);
+  if (g.combo % 10 === 0) { MQ.sound.comboUp(Math.min(g.combo / 10, 3)); repairWall(); }
+  MQ.battle.replay($('#combo'), 'bump');
+  setMsg(f.elapsed < f.dur * PACE.quick ? 'すばやい！' : 'せいかい！', 'ok');
+  if (f.boss) { bossDamage(pts, tier); updateHud(); return; }
+  f.dead = true;
+  g.defeated++;
+  updateHud();
+  renderFmt();
+  fire(f, 'hit', b => {
+    FX.enemyDown(b, `+${pts}`, tier, SHOT_COLORS[tier], { dy: -40, n: 16, speed: 0.3, speedStep: 0.06, size: 24 });
+    f.el.classList.add('gone');
+    if (tier >= 2) fx.shake();
+  });
+  setTimeout(() => f.el.remove(), 700);
+  g.foes = g.foes.filter(x => x !== f);
+  if (g.defeated >= GOAL) startBoss();
+}
+
+// コンボ10ごとに城壁を1つ直す
+function repairWall() {
+  if (g.wall >= WALL) return;
+  g.wall++;
+  updateHud();
+  const seg = $(`#wall .seg:nth-child(${g.wall})`);
+  if (seg) seg.classList.add('fix');
+  FX.heal($('#castle'), '城壁 修理！', 20, -50);
+}
+
+// 必殺技：敵をまとめて右はしへふきとばす（倒しはしない）。ボスはためがもどる
+function special() {
+  if (!g || g.paused || g.charge < SPECIAL || (g.phase !== 'fight' && g.phase !== 'boss')) return;
+  g.charge = 0;
+  const targets = isBoss() ? [g.boss] : live();
+  targets.forEach(f => { f.elapsed = 0; f.el.style.setProperty('--p', 0); f.el.style.setProperty('--c', 0); f.el.classList.remove('charging'); flashFoe(f, 'hurt'); });
+  MQ.sound.comboUp(3);
+  banner('必殺 ふきとばし！');
+  fx.flash('rgba(103,232,249,.4)', 350);
+  fx.shake('fx-shake-big');
+  const c = fx.center($('#cannon'));
+  targets.forEach(f => { const b = fx.center(f.el.querySelector('.face')); fx.shot(c.x, c.y, b.x, b.y, { color: '#67e8f9', size: 12, ms: 200 }); });
+  $('#field').classList.remove('fx-danger');
+  setMsg('ふきとばした！', 'ok');
+  updateHud();
+}
+
+function reveal(f) {
+  $('#reveal').innerHTML = `<span class="math">${mathHtml(f.q, f.q.text)}</span>　→　正解は <b class="math">${answerHtml(f.q)}</b>`;
+  g.revealUntil = g.t + REVEAL_MS;
+}
+function hitCastle(text) {
+  g.combo = 0;
+  g.wall--;
+  MQ.sound.miss();
+  FX.hurt($('#castle'), '城壁 −1', 30, -50);
+  setMsg(text, 'ng');
+  updateHud();
+  if (g.wall <= 0) { g.phase = 'end'; wait(2200, () => finish(false)); }
+}
+function reachCastle(f) {
+  f.dead = true;
+  markMissed(f, f.last);
+  g.pace = Math.min(PACE.max, g.pace * PACE.slower);
+  g.foes = g.foes.filter(x => x !== f);
+  f.el.classList.add('attack');
+  setTimeout(() => f.el.remove(), 500);
+  reveal(f);
+  renderFmt();
+  hitCastle('城壁にとどいてしまった！');
+}
+
+// ---- ボス戦（運営ガイド 2.8） ----
+function startBoss() {
+  g.phase = 'bossIn';
+  live().forEach(f => { f.dead = true; f.el.classList.add('flee'); setTimeout(() => f.el.remove(), 600); });
+  g.foes = [];
+  $('#field').classList.remove('fx-danger');
+  $('#fmt').innerHTML = '';
+  wait(700, () => {
+    banner(`BOSS ${g.area.bossEmoji}`, 'boss');
+    $('#field').classList.add('bossfight');
+    FX.bossIn();
+    MQ.sound.area();
+    g.bossHp = BOSS.hp;
+    updateHud();
+  });
+  wait(1400, () => { g.phase = 'boss'; bossProblem(); });
+}
+// ボスの問題：ボス用の型と苦手な型から。補助（ゆっくり）はない
+function bossProblem() {
+  const weak = g.area.types.filter(id => (weakOf()[id] || 0) > 0);
+  const q = makeProblem([...new Set([...g.area.boss, ...weak])]);
+  if (!q) { finish(false); return; }
+  const t = typeOf(g.stage, q.type);
+  if (g.boss) g.boss.el.remove();
+  const f = { id: ++g.fid, q, boss: true, elapsed: 0, dur: t.think * BOSS.time * 1000 * (raging() ? BOSS.rage : 1), think: t.think, missed: false, last: '', dead: false, weak: false };
+  g.faced++;
+  const el = document.createElement('div');
+  el.className = 'foe boss';
+  el.dataset.expr = q.calc || q.text;
+  el.dataset.kind = q.kind;
+  el.innerHTML = `<div class="bossbar">${Array.from({ length: BOSS.hp }, (_, i) => `<i class="${i < g.bossHp ? '' : 'lost'}"></i>`).join('')}</div>` +
+    `<span class="face">${g.area.bossEmoji}</span><span class="card">${problemHtml(q)}</span><span class="chargebar"><i></i></span>`;
+  $('#foes').appendChild(el);
+  f.el = el;
+  g.boss = f;
+  g.foes = [f];
+  renderFmt();
+}
+function counterAttack(raw) {
+  const f = g.boss;
+  if (!f) return;
+  f.last = raw;
+  markMissed(f, raw);
+  f.elapsed = Math.min(f.elapsed + f.dur * BOSS.counter, f.dur - TICK);
+  FX.counter(fx.center(f.el.querySelector('.face')));
+  setMsg('ちがうよ。ボスの攻撃が近づいた！', 'ng');
+}
+function bossDamage(pts, tier) {
+  const f = g.boss, wasRaging = raging();
+  f.dead = true;
+  f.el.classList.add('spent');
+  g.bossHp--;
+  const b = fx.center(f.el.querySelector('.face'));
+  fire(f, 'hit', () => {
+    flashFoe(f, 'hurt');
+    FX.bossHurt(b, pts, tier, { dy: -60, size: 28 });
+    f.el.querySelectorAll('.bossbar i').forEach((s, i) => s.classList.toggle('lost', i >= g.bossHp));
+    if (g.bossHp <= 0) { f.el.classList.add('gone'); FX.bossDown(b); }
+  });
+  if (g.bossHp <= 0) {
+    g.defeated++;
+    g.phase = 'end';
+    MQ.sound.clear(true);
+    wait(400, () => banner('BOSS DEFEATED!', 'boss'));
+    wait(1700, () => finish(true));
+    return;
+  }
+  g.phase = 'bossIn';
+  if (!wasRaging && raging()) {
+    wait(600, () => { banner('ボスが怒った！', 'boss'); FX.rage($('#field')); });
+    wait(1300, () => { g.phase = 'boss'; bossProblem(); });
+    return;
+  }
+  wait(700, () => { g.phase = 'boss'; bossProblem(); });
+}
+function bossAttack() {
+  const f = g.boss;
+  f.dead = true;
+  markMissed(f, f.last);
+  f.el.classList.remove('charging');
+  f.el.classList.add('attack');
+  reveal(f);
+  g.phase = 'bossIn';
+  hitCastle('ボスの攻撃！');
+  if (g.wall > 0) wait(1600, () => { g.phase = 'boss'; bossProblem(); });
+}
+
+// 地図に出す進み具合の一言
+function summaryOf(p) {
+  const stars = Object.values(p.stars).reduce((a, b) => a + (Number(b) || 0), 0);
+  if (!stars) return `${p.stats.plays}回 あそんだ`;
+  return `⭐ ${stars}・ベスト ${p.stats.bestScore}点`;
+}
+// 式の表示（□ を使う問題は x を □ にする）と、答えの表示
+const mathHtml = (q, text) => (q.box ? pretty(text).replace(/<i>x<\/i>/g, '<span class="box">□</span>') : pretty(text));
+const answerHtml = (q, v = q.answer) => pretty(q.kind === 'eq' && !q.box ? `x = ${v}` : v);
+
+// ---- 中断 ----
+function pauseGame() {
+  if (!g || g.paused || g.phase === 'over' || g.phase === 'intro' || g.phase === 'end') return;
+  g.paused = true;
+  $('#pause').classList.remove('hidden');
+  $('#foes').style.visibility = 'hidden';
+  pad.enable(false);
+}
+function resumeGame() {
+  if (!g || !g.paused) return;
+  g.paused = false;
+  $('#pause').classList.add('hidden');
+  $('#foes').style.visibility = '';
+  pad.enable(true);
+}
+function quitGame() {
+  stopGame();
+  $('#pause').classList.add('hidden');
+  $('#intro').classList.add('hidden');
+  $('#foes').style.visibility = '';
+  toTitle();
+}
+function stopGame() { if (g) { clearInterval(g.timer); g.phase = 'over'; pad.enable(false); $('#field').classList.remove('fx-danger'); } }
+
+// ---- 結果 ----
+const starsFor = (clear, wall) => (!clear ? 0 : wall >= WALL ? 3 : wall >= 2 ? 2 : 1);
+function finish(clear) {
+  stopGame();
+  const p = g.p, key = areaKey(g.stage, g.area.id), stars = starsFor(clear, g.wall), before = starsOf(p, g.stage, g.area.id);
+  const openBefore = areasOf(g.stage).filter(a => unlocked(p, g.stage, a.id)).map(a => a.id);
+  const news = [];
+  if (stars > before) { p.stars[key] = stars; if (before) news.push(['best', `⭐ 星が ${stars} つになった！`]); }
+  if (clear && !before) news.push(['best', `👑 ${g.area.name}を はじめてクリア！`]);
+  const opened = areasOf(g.stage).filter(a => !openBefore.includes(a.id) && unlocked(p, g.stage, a.id));
+  opened.forEach(a => news.push(['best', `🔓 「${a.name}」が開いた！`]));
+  nextArea = clear ? (opened[0] || areasOf(g.stage).find(a => a.id !== g.area.id && unlocked(p, g.stage, a.id) && starsOf(p, g.stage, a.id) === 0) || null) : null;
+  lastEntry = MQ.battle.result(g, { game: GAME_ID, data: DATA, key, clear, life: g.wall, ok: g.firstTry, clean: g.firstTry, news, entry: { stars },
+    summary: summaryOf, note: areaOf(g.stage, g.area.id).name, title: areaLabel(g.stage, g.area.id),
+    won: '👑 お城を守りきった！', lost: '💥 お城が落とされた…',
+    reach: ['#resReach', clear ? 'ボス撃破' : g.bossHp > 0 || g.defeated >= GOAL ? 'ボス' : `${g.defeated} / ${GOAL}体`],
+    missed: m => `<li><span class="q">${mathHtml(m.q, m.q.text)}</span><span class="a">${answerHtml(m.q)}</span>` +
+      `<span class="y">${m.your ? `あなたの答え：${esc(m.your)}` : '時間切れ'}</span></li>`,
+    then() {
+      $('#resStars').textContent = starText(stars);
+      $('#nextBtn').classList.toggle('hidden', !nextArea);
+      if (nextArea) $('#nextBtn').textContent = `次のステージへ：${nextArea.name}（Enter）`;
+      $('#retryBtn').textContent = nextArea ? 'もう一度' : 'もう一度（Enter）';
+    } });
+}
+const retry = () => startGame(g ? g.area.id : null);
+const goNext = () => startGame(nextArea ? nextArea.id : null);
+
+// ---- 操作 ----
+const toTitle = () => { show('title'); refreshTitle(); };
+document.addEventListener('keydown', e => {
+  if (visible('game')) {
+    if (g && g.phase === 'intro' && e.key === 'Enter') { e.preventDefault(); closeIntro(); return; }
+    if (e.key === 'Escape') { e.preventDefault(); g && g.paused ? resumeGame() : pauseGame(); return; }
+    if (g && g.paused && e.key === 'Enter') { e.preventDefault(); resumeGame(); return; }
+    if (g && !g.paused && ['count', 'fight', 'boss', 'bossIn'].includes(g.phase)) pad.keydown(e);
+    return;
+  }
+  if (e.key !== 'Enter' || MQ.util.isImeKey(e)) return;
+  if (visible('result') && MQ.battle.resultReady()) { e.preventDefault(); nextArea ? goNext() : retry(); }
+  else if (visible('title') && document.activeElement !== $('#nick') && curNick) { e.preventDefault(); startGame(); }
+});
+$('#startBtn').onclick = () => startGame();
+$('#retryBtn').onclick = retry;
+$('#nextBtn').onclick = goNext;
+$('#backBtn').onclick = toTitle;
+$('#introBtn').onclick = closeIntro;
+$('#specialBtn').onclick = e => { e.currentTarget.blur(); special(); };
+$('#pauseBtn').onclick = e => { e.currentTarget.blur(); pauseGame(); };
+$('#resumeBtn').onclick = resumeGame;
+$('#quitBtn').onclick = quitGame;
+bind('.back', toTitle);
+bind('.menubtn', b => openScreen(b.dataset.go));
+
+{
+  const first = MQ.series.last() || MQ.series.names()[0];
+  if (first) selectPlayer(first);
+  if (!playable.some(s => s.id === selStage)) selStage = playable[0].id;
+}
+$('#mapLink').href = MQ.ui.href('launcher');
+MQ.hero.register(GAME_ID, playable.flatMap(s => s.data.areas.map(a => ({ id: areaKey(s.id, a.id), emoji: a.bossEmoji, name: `${a.name}（${s.name}）` }))));
+refreshTitle();
+if (!curNick) $('#nick').focus();
+</script>
+</body>
+</html>
