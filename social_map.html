@@ -238,7 +238,15 @@
   .hpbox { font-size: 18px; color: var(--sub); display: flex; align-items: center; gap: 8px; }
 
   #field { margin: 8px 0 8px; line-height: 0; }
-  #map { display: block; }
+  #map { display: block; touch-action: none; }
+  /* プレイ中は、地図の外でつまんでもページを拡大させない（問題文が画面の外へ出るため） */
+  html:has(#game:not(.hidden)) { touch-action: pan-x pan-y; }
+  #mapBox { position: relative; }
+  #zoomOut { position: absolute; left: 12px; bottom: 12px; min-height: 44px; padding: 0 16px; border: 0; border-radius: 22px; font-family: inherit; font-size: 15px; font-weight: bold; line-height: 1;
+    background: rgba(248,250,252,.92); color: #0f172a; cursor: pointer; }
+  /* 操作の案内：指で使う画面と、マウスの画面で出し分ける */
+  .touch { display: none; }
+  @media (pointer: coarse) { .touch { display: inline; } .mouse { display: none; } }
   #map.clickable { cursor: crosshair; }
   #areaName { left: 12px; line-height: normal; }
   #waveTrack { right: 12px; line-height: normal; }
@@ -353,6 +361,15 @@
   :where(#game[data-map="japan"]) #field.rage #enemy.boss { font-size: 52px; }
   :where(#game[data-map="japan"]) #field.bossfight #lane { background: linear-gradient(rgba(76,5,25,.55), rgba(76,5,25,.0)); }
   :where(#game[data-map="world"]) .help br.tall { display: none; }
+  /* 縦に持ったタブレット：日本地図も幅いっぱいに置き、問題・体力は地図の上へ */
+  @media (orientation: portrait) and (max-width: 1100px) {
+    #game[data-map="japan"] .playcols { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+    #game[data-map="japan"] .side { order: -1; gap: 4px; padding: 0; }
+    #game[data-map="japan"] .side .hud { flex-direction: row; justify-content: space-between; }
+    #game[data-map="japan"] .side .qline { flex-direction: row; min-height: 48px; gap: 14px; }
+    #game[data-map="japan"] .side #prompt b { display: inline; }
+    #game[data-map="japan"] .help br.tall { display: none; }
+  }
 </style>
 </head>
 <body>
@@ -424,7 +441,7 @@
       <tr><td>🏯 県庁所在地</td><td>出た県庁所在地の名前から、その都道府県を日本地図でクリックする</td></tr>
       <tr><td>🗻 しぜん・名所・産業</td><td>出た山・川・平野・海・海流、工業地帯、昔の都や世界遺産の場所を、日本地図でクリックする</td></tr>
     </table>
-    <p class="note">小さくて選びにくいときは、ホイール（タッチパッドは2本指で上下）で、指しているところを拡大できます。次の問題でもとの大きさにもどります。川・山脈・海流は、線のどこをクリックしてもかまいません。1問に2回まで答えられます。2回まちがえるか <kbd>Enter</kbd> であきらめると、正しい場所が光ります（苦手として、また出てきます）。
+    <p class="note">小さくて選びにくいときは、ホイール（タッチパッドは2本指で上下）で、指しているところを拡大できます。次の問題でもとの大きさにもどります。タブレットでは、小さい所をタップすると先に拡大し、もう一度タップすると答えになります（2本の指でつまんでも拡大できます）。川・山脈・海流は、線のどこをクリックしてもかまいません。1問に2回まで答えられます。2回まちがえるか <kbd>Enter</kbd> であきらめると、正しい場所が光ります（苦手として、また出てきます）。
       最後のボスは、苦手な場所や見つけにくい小さな国・都道府県を出してきます。ヒントなしで時間も短め、まちがえると攻撃が早まります。</p>
   </section>
 
@@ -452,10 +469,10 @@
     <!-- 地図・敵の帯・問題の置き方は、世界（横長）と日本（縦長）でちがう（style.css の data-map） -->
     <div class="playcols">
       <div id="field" class="battlefield">
-        <div id="mapBox"><canvas id="map" width="600" height="600"></canvas></div>
+        <div id="mapBox"><canvas id="map" width="600" height="600"></canvas><button id="zoomOut" class="hidden">🔍 もとの大きさ</button></div>
         <div id="lane">
           <div id="danger"></div>
-          <div id="zoomTip">🔍 2本指で上下（ホイール）すると拡大　　Enter：あきらめる</div>
+          <div id="zoomTip"><span class="mouse">🔍 2本指で上下（ホイール）すると拡大　　Enter：あきらめる</span><span class="touch">🔍 小さい国はタップで拡大・もう一度タップで答える</span></div>
           <div id="enemy"><div id="bossBar"></div><div id="charge"><i></i></div><span id="enemyFace"></span></div>
           <div id="ship">🏯</div>
         </div>
@@ -471,7 +488,7 @@
         </div>
         <div class="qline"><div id="prompt"></div><div id="tries"></div></div>
         <div id="msg"></div>
-        <div class="help"><span class="keys">地図をクリック　<br class="tall">ホイールで拡大　<br class="tall"><kbd>Enter</kbd> あきらめる　<kbd>Esc</kbd> 中断</span><br class="tall"><button class="pausebtn" id="pauseBtn">⏸ 中断</button></div>
+        <div class="help"><span class="keys mouse">地図をクリック　<br class="tall">ホイールで拡大　<br class="tall"><kbd>Enter</kbd> あきらめる　<kbd>Esc</kbd> 中断</span><span class="keys touch">小さい所はタップで拡大　<br class="tall">もう一度タップで答える</span><br class="tall"><button class="pausebtn" id="pauseBtn">⏸ 中断</button></div>
       </div>
     </div>
     <div id="pause" class="hidden">
@@ -1667,7 +1684,7 @@ window.SM = window.SM || {};
   const LOCATE_PX = 28;  // 画面でこれより小さい国には目印を付け、目印のまわりも当たりにする
   const COAST_PX = 12;   // 海の上のクリックは、いちばん近い陸の海岸からこの距離までなら、その国の当たり
   const LINE_PX = 14;    // 川・山脈などの線は、線からこの距離までなら当たり
-  const ZOOM_MAX = 5;    // エリア全体の表示から拡大できる倍率の上限
+  const ZOOM_MAX = 8;    // エリア全体の表示から拡大できる倍率の上限
 
   function pointInPoly(flat, x, y) {
     let inside = false;
@@ -1699,6 +1716,12 @@ window.SM = window.SM || {};
     return best;
   }
 
+  function areaOf(flat) {
+    let a = 0;
+    for (let i = 0, j = flat.length - 2; i < flat.length; j = i, i += 2) a += flat[j] * flat[i + 1] - flat[i] * flat[j + 1];
+    return Math.abs(a / 2);
+  }
+
   function bboxOfFlat(flats) {
     const b = [Infinity, Infinity, -Infinity, -Infinity];
     for (const f of flats) {
@@ -1721,7 +1744,7 @@ window.SM = window.SM || {};
       for (const s of map.shapes) {
         const bb = bboxOfFlat(s.polys);
         const main = bboxOfFlat(s.polys.slice(0, 1));
-        this.shapes[s.id] = { ...s, main, bbox: bb };
+        this.shapes[s.id] = { ...s, main, bbox: bb, size: 2 * Math.sqrt(Math.max(...s.polys.map(areaOf)) / Math.PI) };   // size は同じ面積の円の直径
       }
       this.view = this.base = [0, 0, map.width, map.height];   // base は拡大していないときの範囲
       this.colors = { sea: '#0b1530', outside: '#03060f', land: '#2c4a3a', border: '#6f8f7a', hot: '#ffd23f', hotSea: 'rgba(255,210,63,.45)', faint: 'rgba(120,200,255,.28)' };
@@ -1756,9 +1779,34 @@ window.SM = window.SM || {};
     // 画面の点（clientX・clientY）の場所を動かさずに factor 倍に拡大・縮小する。もとの範囲（base）の外は見せない
     zoomAt(clientX, clientY, factor) {
       const [x, y] = this.toMap(clientX, clientY), v = this.view, b = this.base, bw = b[2] - b[0], bh = b[3] - b[1];
-      const w = Math.min(bw, Math.max(bw / ZOOM_MAX, (v[2] - v[0]) / factor)), h = (w * bh) / bw, r = w / (v[2] - v[0]);
-      const x0 = Math.min(b[2] - w, Math.max(b[0], x - (x - v[0]) * r)), y0 = Math.min(b[3] - h, Math.max(b[1], y - (y - v[1]) * r));
-      this.view = [x0, y0, x0 + w, y0 + h];
+      const w = Math.min(bw, Math.max(bw / ZOOM_MAX, (v[2] - v[0]) / factor)), r = w / (v[2] - v[0]);
+      this.view = this.inBase(x - (x - v[0]) * r, y - (y - v[1]) * r, w);
+    }
+
+    // 左上と幅から、もとの範囲（base）におさまる表示範囲を作る
+    inBase(x0, y0, w) {
+      const b = this.base, h = (w * (b[3] - b[1])) / (b[2] - b[0]);
+      const x = Math.min(b[2] - w, Math.max(b[0], x0)), y = Math.min(b[3] - h, Math.max(b[1], y0));
+      return [x, y, x + w, y + h];
+    }
+
+    // 表示を画面の dx・dy ピクセルだけ動かす
+    panBy(dx, dy) {
+      const v = this.view, s = (v[2] - v[0]) / this.canvas.getBoundingClientRect().width;
+      this.view = this.inBase(v[0] - dx * s, v[1] - dy * s, v[2] - v[0]);
+    }
+
+    // 地図の点をまん中に、もとの factor 倍に拡大した表示範囲
+    viewAt(x, y, factor) {
+      const b = this.base, w = (b[2] - b[0]) / Math.min(ZOOM_MAX, factor), h = (w * (b[3] - b[1])) / (b[2] - b[0]);
+      return this.inBase(x - w / 2, y - h / 2, w);
+    }
+
+    // 点から radius ピクセル以内にある、画面での大きさが size ピクセル未満の国（ids の中）のうち、いちばん小さいものの大きさ。なければ null
+    smallNear(x, y, ids, radius, size) {
+      const wx = this.wrapX(x), near = ids.map((id) => this.shapes[id]).filter((s) => s && s.size * this.k < size &&
+        s.polys.some((p) => pointInPoly(p, wx, y) || distToPoly(p, wx, y) <= radius / this.k));
+      return near.length ? Math.min(...near.map((s) => s.size * this.k)) : null;
     }
 
     resetZoom() { this.view = this.base; }
@@ -1981,6 +2029,8 @@ window.SM = window.SM || {};
   // ボス戦：苦手と見つけにくい場所から出し、ヒントなし・時間短め。まちがえると攻撃のためが進み、残りが少ないと怒って速くなる
   const BOSS = { hp: 5, time: 0.8, rage: 0.65, rageAt: 2, counter: 0.3, score: 2 };
   const WHEEL = { max: 120, wheel: 0.003, pinch: 0.01 };   // 拡大の速さ：1回の動きの上限と、動きの量あたりの割合
+  // 指のタップ：近く（near）に小さい国（small 未満）があれば、先に goal の大きさまで拡大し、次のタップで答える。slop は指のぶれと見なす動き
+  const TAP = { near: 16, small: 40, goal: 64, min: 2, ms: 200, slop: 8 };
   const SMALL_PX = 30;   // エリアの地図で、これより小さく見える場所は「見つけにくい」
 
   // 地図1枚分の定義（world.js・japan.js）から、描画・出題する場所・段階ごとのエリア・モードをそろえる。
@@ -2207,7 +2257,12 @@ window.SM = window.SM || {};
       g.small = smallPlaces(g.area);
       drawMap();
     }
-    const setWide = on => $('#app').classList.toggle('wide', on);
+    // プレイ中の画面にする・もどす。選ぶ画面で拡大したまま始めても問題文が隠れないよう、プレイ中はページの倍率を1に固定する
+    const VIEWPORT = $('meta[name="viewport"]'), viewport = VIEWPORT.content;
+    function setWide(on) {
+      $('#app').classList.toggle('wide', on);
+      VIEWPORT.content = on ? `${viewport}, maximum-scale=1` : viewport;
+    }
     window.addEventListener('resize', () => { if (g && visible('game')) fitMap(); });
     const fx = MQ.fx.attach($('#field')), FX = MQ.battle.effects(fx);
     const SHOT_COLORS = ['#e2e8f0', '#67e8f9', '#f472b6', '#facc15'];
@@ -2279,7 +2334,7 @@ window.SM = window.SM || {};
         dur: THINK_MS * g.speed.f * (boss ? BOSS.time * (raging() ? BOSS.rage : 1) : 1),
         hinted: !boss && g.hint === 'grow' && mastery < MASTER,
       };
-      wm.resetZoom();
+      resetZoom();
       if (g.cur.hinted) g.cur.zone = hintZone(item);
       g.sid++;
       g.faced++;
@@ -2319,6 +2374,7 @@ window.SM = window.SM || {};
       if (c && g.phase !== 'fight') opts.hot = c.item.target;
       if (c && g.phase === 'fight' && c.zone) opts.faint = { zone: c.zone };
       wm.render(opts);
+      $('#zoomOut').classList.toggle('hidden', !(g && g.phase === 'fight' && wm.zoom > 1.01));
     }
 
     function tick() {
@@ -2360,7 +2416,8 @@ window.SM = window.SM || {};
     function onMapClick(e) {
       if (!g || g.paused || g.phase !== 'fight') return;
       const c = g.cur, [x, y] = wm.toMap(e.clientX, e.clientY);
-      if (!wm.inMap(x, y)) return;
+      if (!wm.inMap(x, y) || touch.moved || g.zooming) return;
+      if (touch.on && tapZoom(c, x, y)) return;
       const f = $('#field').getBoundingClientRect(), from = { x: e.clientX - f.left, y: e.clientY - f.top };
       if (isHit(c.item, x, y)) {
         c.marks.push({ x, y, ok: true });
@@ -2380,6 +2437,60 @@ window.SM = window.SM || {};
       renderTries('shake');
       drawMap();
     }
+
+    // ---- 拡大 ----
+    function resetZoom() {
+      wm.resetZoom();
+      g.zooming = null;
+      if (g.cur) g.cur.tapped = false;
+    }
+
+    // 指では選びにくい小さい国の近くなら、答えにせずに拡大する（1問に1回。もとの大きさにもどすとまた使える）。
+    // 答えとは関係なく地図の場所だけで決めるので、拡大しても答えの手がかりにならない
+    function tapZoom(c, x, y) {
+      if (c.tapped || c.item.kind || !(c.item.target.point || (c.item.target.members || []).length === 1)) return false;
+      const ids = g.area.places.flatMap(p => (p.target.members && p.target.members.length === 1 ? p.target.members : []));
+      const size = wm.smallNear(x, y, ids, TAP.near, TAP.small), from = wm.view;
+      if (size === null) return false;
+      const to = wm.viewAt(x, y, wm.zoom * Math.max(TAP.min, TAP.goal / size));
+      if ((from[2] - from[0]) / (to[2] - to[0]) < 1.2) return false;   // もう十分に拡大している
+      c.tapped = true;
+      const start = performance.now(), run = g.zooming = {};
+      const step = now => {
+        if (!g || g.zooming !== run) return;
+        const t = Math.min(1, Math.max(0, (now - start) / TAP.ms));
+        wm.view = from.map((v, i) => v + (to[i] - v) * t);
+        if (t < 1) requestAnimationFrame(step); else g.zooming = null;
+        drawMap();
+      };
+      requestAnimationFrame(step);
+      return true;
+    }
+
+    // 指の動き：1本でなぞると拡大した地図を動かし、2本でつまむと拡大・縮小する。動かしたあとの指はなしは答えにしない
+    const touch = { on: false, moved: false, pts: new Map() };
+    function onPointerDown(e) {
+      touch.on = e.pointerType === 'touch';
+      if (!touch.on) { touch.moved = false; touch.pts.clear(); return; }
+      if (e.isPrimary) { touch.moved = false; touch.pts.clear(); }
+      touch.pts.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY });
+      if (touch.pts.size > 1) touch.moved = true;
+    }
+    function onPointerMove(e) {
+      const p = touch.pts.get(e.pointerId);
+      if (!p) return;
+      const shape = () => { const [a, b] = [...touch.pts.values()]; return b ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) } : { x: a.x, y: a.y, d: 0 }; };
+      if (Math.hypot(e.clientX - p.x0, e.clientY - p.y0) > TAP.slop) touch.moved = true;
+      if (!touch.moved) return;
+      const was = shape();
+      Object.assign(p, { x: e.clientX, y: e.clientY });
+      if (!g || g.paused || g.phase !== 'fight' || g.zooming) return;
+      const now = shape();
+      wm.panBy(now.x - was.x, now.y - was.y);
+      if (was.d && now.d) wm.zoomAt(now.x, now.y, now.d / was.d);
+      drawMap();
+    }
+    const onPointerEnd = e => touch.pts.delete(e.pointerId);
 
     // ホイール・タッチパッドの2本指の上下・つまむ動きで、指しているところを拡大・縮小する
     function onMapWheel(e) {
@@ -2480,7 +2591,7 @@ window.SM = window.SM || {};
     function reveal(hit) {
       const c = g.cur, boss = isBoss();
       g.phase = 'reveal';
-      wm.resetZoom();
+      resetZoom();
       g.combo = 0;
       markMissed(hit ? '時間切れ' : 'あきらめた');
       $('#field').classList.remove('fx-danger');
@@ -2567,6 +2678,10 @@ window.SM = window.SM || {};
       else if (visible('title') && document.activeElement !== $('#nick') && curNick) { e.preventDefault(); startGame(); }
     });
     $('#map').addEventListener('click', onMapClick);
+    $('#map').addEventListener('pointerdown', onPointerDown);
+    $('#map').addEventListener('pointermove', onPointerMove);
+    ['pointerup', 'pointercancel'].forEach(t => $('#map').addEventListener(t, onPointerEnd));
+    $('#zoomOut').onclick = e => { e.currentTarget.blur(); if (g) { resetZoom(); drawMap(); } };
     $('#map').addEventListener('wheel', onMapWheel, { passive: false });
     $('#pauseBtn').onclick = e => { e.currentTarget.blur(); pauseGame(); };
     $('#startBtn').onclick = startGame;
