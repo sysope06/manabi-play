@@ -158,7 +158,7 @@
   .missed .q { font-size: 20px; flex: 1; }
   .missed .a { font-size: 20px; font-weight: bold; color: var(--ok); }
   .missed .y { font-size: 14px; color: var(--sub); min-width: 120px; text-align: right; }
-  /* シリーズ共通の主人公（hero.js）：地図のカード、結果画面の獲得、装備の枠の色は段階（t1〜t4） */
+  /* シリーズ共通の主人公（hero.js）：トップ画面のカード、結果画面の獲得、装備の枠の色は段階（t1〜t4） */
   .hero-card, .hero-gain { display: flex; gap: 14px; align-items: center; background: linear-gradient(135deg, #1e1b4b, #312e81); color: #e0e7ff;
     border-radius: 16px; padding: 12px 18px; box-shadow: 0 4px 0 #1e1b4b; text-align: left; }
   .hero-gain { display: block; max-width: 640px; margin: 10px auto; }
@@ -180,7 +180,7 @@
   .hero-gear.t2 { border: 2px solid #cbd5e1; }
   .hero-gear.t3 { border: 2px solid #67e8f9; box-shadow: 0 0 8px #67e8f9; }
   .hero-gear.t4 { border: 2px solid #fde047; box-shadow: 0 0 12px #fde047; }
-  /* 「きろく」画面（recordview.js）と地図の「きろく」：まとめの数字、学習の記録の棒、成長グラフ、苦手の一覧 */
+  /* 「きろく」画面（recordview.js）とトップ画面の「きろく」：まとめの数字、学習の記録の棒、成長グラフ、苦手の一覧 */
   .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
   .tiles + .cols { margin-top: 16px; }
   .tile { background: #f8fafc; border-radius: 14px; padding: 12px 16px; }
@@ -331,7 +331,7 @@
   </section>
 
   <section id="records" class="screen hidden">
-    <div class="topbar"><button class="navbtn back">← 地図へ</button></div>
+    <div class="topbar"><button class="navbtn back">← トップへ</button></div>
     <h1>📅 きろく</h1>
     <p class="lead" id="recWho"></p>
     <div class="tiles" id="recTiles"></div>
@@ -351,14 +351,14 @@
   </section>
 
   <section id="hero" class="screen hidden">
-    <div class="topbar"><button class="navbtn back">← 地図へ</button></div>
+    <div class="topbar"><button class="navbtn back">← トップへ</button></div>
     <h1>📖 ぼうけんの記録</h1>
     <p class="lead">どのゲームで正解しても、同じ主人公が育ちます。</p>
     <div class="cols">
       <div>
         <div id="heroTop"></div>
         <h2>見た目 <span class="note" id="lookCount"></span></h2>
-        <p class="note">選んだ見た目は、地図・結果画面・えいたんタイピングのランナーに出ます。</p>
+        <p class="note">選んだ見た目は、トップ画面・結果画面・えいたんタイピングのランナーに出ます。</p>
         <div class="looks" id="lookList"></div>
         <h2>装備</h2>
         <p class="note">島のゲームで経験値をためると、その島の装備が強くなります。</p>
@@ -374,7 +374,7 @@
   </section>
 
   <section id="settings" class="screen hidden">
-    <div class="topbar"><button class="navbtn back">← 地図へ</button></div>
+    <div class="topbar"><button class="navbtn back">← トップへ</button></div>
     <h1>⚙️ せってい</h1>
     <h2>音と演出</h2>
     <div class="opts">
@@ -671,7 +671,7 @@ MQ.MERGED_GAMES = {
 };
 </script>
 <script>
-// プレイの履歴（全ゲーム共通）：最後まで遊んだ1回ごとの結果。地図のがんばりカレンダー・教科のまとめと、各ゲームの成長グラフのもとになる
+// プレイの履歴（全ゲーム共通）：最後まで遊んだ1回ごとの結果。トップ画面のがんばりカレンダー・教科のまとめと、各ゲームの成長グラフのもとになる
 window.MQ = window.MQ || {};
 MQ.history = (() => {
   const STORE = MQ.gameStore('history', 1, () => ({ players: {}, rankings: {} }));
@@ -914,7 +914,7 @@ MQ.hero = (() => {
   const bar = s => `<div class="hero-xp" title="${s.need ? `つぎのレベルまで ${s.need - s.into}` : 'さいこうレベル'}"><i style="width:${s.need ? Math.round(s.into / s.need * 100) : 100}%"></i></div>`;
   const gearChip = g => `<span class="hero-gear t${g.tier}" style="--c:${g.color}" title="${esc(g.tier ? g.name : `${g.subject}の島で手に入る${g.slot}`)}">${g.tier ? g.emoji : '・'}</span>`;
 
-  // 主人公の小さなカード（地図のプレイヤーの下に出す）
+  // 主人公の小さなカード（トップ画面のプレイヤーの下に出す）
   function cardHtml(name) {
     const s = state(name);
     return `<div class="hero-card"><span class="hero-ava">${s.look.e}</span><div class="hero-main">` +
@@ -930,7 +930,7 @@ MQ.hero = (() => {
     r.gear.forEach(g => lines.push(`<p>${g.emoji} 新しい装備「${esc(g.name)}」を手に入れた！</p>`));
     r.found.forEach(x => lines.push(`<p>📖 ぼうけん図鑑に「${x.emoji} ${esc(x.name)}」</p>`));
     r.titles.forEach(t => lines.push(`<p>🏅 称号「${t.e} ${esc(t.name)}」</p>`));
-    r.looks.forEach(l => lines.push(`<p>🎉 新しい見た目「${l.e} ${esc(l.name)}」が選べるようになった！（地図の「ぼうけんの記録」で選べます）</p>`));
+    r.looks.forEach(l => lines.push(`<p>🎉 新しい見た目「${l.e} ${esc(l.name)}」が選べるようになった！（トップ画面の「ぼうけんの記録」で選べます）</p>`));
     return `<div class="hero-gain"><div class="hero-row"><span class="hero-ava">${s.look.e}</span><b>${esc(r.name)}</b>` +
       `<span class="hero-lv">Lv.${s.lv}</span><span class="hero-exp">+${r.exp} EXP</span></div>${bar(s)}` +
       `<p class="note">${r.parts.map(([l, v]) => `${esc(l)} +${v}`).join('・') || '正解すると経験値が入るよ'}</p>${lines.join('')}</div>`;
@@ -943,7 +943,7 @@ MQ.hero = (() => {
 })();
 </script>
 <script>
-// ランチャー（冒険の地図）：プレイヤーを選び、島からゲームを開く。シリーズ全体のせってい
+// ランチャー（トップ画面）：プレイヤーを選び、島からゲームを開く。シリーズ全体のせってい
 const { esc } = MQ.util;
 const { $, show, bind, href } = MQ.ui;
 let cur = null;

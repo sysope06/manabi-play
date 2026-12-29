@@ -158,7 +158,7 @@
   .missed .q { font-size: 20px; flex: 1; }
   .missed .a { font-size: 20px; font-weight: bold; color: var(--ok); }
   .missed .y { font-size: 14px; color: var(--sub); min-width: 120px; text-align: right; }
-  /* シリーズ共通の主人公（hero.js）：地図のカード、結果画面の獲得、装備の枠の色は段階（t1〜t4） */
+  /* シリーズ共通の主人公（hero.js）：トップ画面のカード、結果画面の獲得、装備の枠の色は段階（t1〜t4） */
   .hero-card, .hero-gain { display: flex; gap: 14px; align-items: center; background: linear-gradient(135deg, #1e1b4b, #312e81); color: #e0e7ff;
     border-radius: 16px; padding: 12px 18px; box-shadow: 0 4px 0 #1e1b4b; text-align: left; }
   .hero-gain { display: block; max-width: 640px; margin: 10px auto; }
@@ -180,7 +180,7 @@
   .hero-gear.t2 { border: 2px solid #cbd5e1; }
   .hero-gear.t3 { border: 2px solid #67e8f9; box-shadow: 0 0 8px #67e8f9; }
   .hero-gear.t4 { border: 2px solid #fde047; box-shadow: 0 0 12px #fde047; }
-  /* 「きろく」画面（recordview.js）と地図の「きろく」：まとめの数字、学習の記録の棒、成長グラフ、苦手の一覧 */
+  /* 「きろく」画面（recordview.js）とトップ画面の「きろく」：まとめの数字、学習の記録の棒、成長グラフ、苦手の一覧 */
   .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
   .tiles + .cols { margin-top: 16px; }
   .tile { background: #f8fafc; border-radius: 14px; padding: 12px 16px; }
@@ -338,7 +338,7 @@
 
   <section id="title" class="screen">
     <nav class="topbar">
-      <a class="navbtn" id="mapLink" href="#">🗺 地図へ</a>
+      <a class="navbtn" id="mapLink" href="#">🏠 トップへ</a>
       <span class="spacer"></span>
       <button class="navbtn menubtn" data-go="rank">🏆 ランキング</button>
       <button class="navbtn menubtn" data-go="dex">📘 単語帳</button>
@@ -411,7 +411,7 @@
     </div>
     <h2>このゲームの記録</h2>
     <div id="playerList"></div>
-    <p class="note">記録はこのPCのブラウザに保存されます。プレイヤーの削除・すべての記録の消去・バックアップは、冒険の地図の「せってい」で行えます。</p>
+    <p class="note">記録はこのPCのブラウザに保存されます。プレイヤーの削除・すべての記録の消去・バックアップは、トップ画面の「せってい」で行えます。</p>
     <button class="btn sub small" id="clearBtn">このゲームの記録をすべて消す</button>
   </section>
 
@@ -1185,7 +1185,7 @@ MQ.MERGED_GAMES = {
 };
 </script>
 <script>
-// プレイの履歴（全ゲーム共通）：最後まで遊んだ1回ごとの結果。地図のがんばりカレンダー・教科のまとめと、各ゲームの成長グラフのもとになる
+// プレイの履歴（全ゲーム共通）：最後まで遊んだ1回ごとの結果。トップ画面のがんばりカレンダー・教科のまとめと、各ゲームの成長グラフのもとになる
 window.MQ = window.MQ || {};
 MQ.history = (() => {
   const STORE = MQ.gameStore('history', 1, () => ({ players: {}, rankings: {} }));
@@ -1428,7 +1428,7 @@ MQ.hero = (() => {
   const bar = s => `<div class="hero-xp" title="${s.need ? `つぎのレベルまで ${s.need - s.into}` : 'さいこうレベル'}"><i style="width:${s.need ? Math.round(s.into / s.need * 100) : 100}%"></i></div>`;
   const gearChip = g => `<span class="hero-gear t${g.tier}" style="--c:${g.color}" title="${esc(g.tier ? g.name : `${g.subject}の島で手に入る${g.slot}`)}">${g.tier ? g.emoji : '・'}</span>`;
 
-  // 主人公の小さなカード（地図のプレイヤーの下に出す）
+  // 主人公の小さなカード（トップ画面のプレイヤーの下に出す）
   function cardHtml(name) {
     const s = state(name);
     return `<div class="hero-card"><span class="hero-ava">${s.look.e}</span><div class="hero-main">` +
@@ -1444,7 +1444,7 @@ MQ.hero = (() => {
     r.gear.forEach(g => lines.push(`<p>${g.emoji} 新しい装備「${esc(g.name)}」を手に入れた！</p>`));
     r.found.forEach(x => lines.push(`<p>📖 ぼうけん図鑑に「${x.emoji} ${esc(x.name)}」</p>`));
     r.titles.forEach(t => lines.push(`<p>🏅 称号「${t.e} ${esc(t.name)}」</p>`));
-    r.looks.forEach(l => lines.push(`<p>🎉 新しい見た目「${l.e} ${esc(l.name)}」が選べるようになった！（地図の「ぼうけんの記録」で選べます）</p>`));
+    r.looks.forEach(l => lines.push(`<p>🎉 新しい見た目「${l.e} ${esc(l.name)}」が選べるようになった！（トップ画面の「ぼうけんの記録」で選べます）</p>`));
     return `<div class="hero-gain"><div class="hero-row"><span class="hero-ava">${s.look.e}</span><b>${esc(r.name)}</b>` +
       `<span class="hero-lv">Lv.${s.lv}</span><span class="hero-exp">+${r.exp} EXP</span></div>${bar(s)}` +
       `<p class="note">${r.parts.map(([l, v]) => `${esc(l)} +${v}`).join('・') || '正解すると経験値が入るよ'}</p>${lines.join('')}</div>`;
@@ -1458,7 +1458,7 @@ MQ.hero = (() => {
 </script>
 <script>
 // ゲームの「きろく」画面（全ゲーム共通の見た目）：まとめ・学習の記録・成長グラフ・苦手の一覧。
-// 遊んだ日のカレンダーは地図の「きろく」にある。history.js の後に読み込む
+// 遊んだ日のカレンダーはトップ画面の「きろく」にある。history.js の後に読み込む
 window.MQ = window.MQ || {};
 MQ.recordView = (() => {
   const { esc } = MQ.util;
@@ -1516,7 +1516,7 @@ MQ.recordView = (() => {
     ];
     const learn = (o.learn || []).map(l => `<div class="learnrow"><b>${esc(l.label)}</b><div class="learnbar"><i style="width:${l.total ? Math.round(l.got / l.total * 100) : 0}%"></i></div>` +
       `<span>${l.got} / ${l.total}</span></div>`).join('');
-    el.innerHTML = `<p class="lead">${esc(o.name)} のきろく　<span class="note">遊んだ日のカレンダーは、地図の「📅 きろく」で見られます。</span></p>` +
+    el.innerHTML = `<p class="lead">${esc(o.name)} のきろく　<span class="note">遊んだ日のカレンダーは、トップ画面の「📅 きろく」で見られます。</span></p>` +
       `<div class="tiles">${tiles.map(([k, v]) => `<div class="tile"><span>${k}</span><b>${v}</b></div>`).join('')}</div>` +
       (learn ? `<div class="cols"><div><h2>${esc(o.learnTitle || '学習の記録')}</h2><div class="learn">${learn}</div></div>` : '<div>') +
       '<div><h2>成長グラフ</h2><div class="tabs rv-tabs"></div><h3>スコア</h3><div class="chart rv-score"></div><h3>正確さ（%）</h3><div class="chart rv-acc"></div>' +
@@ -5112,7 +5112,7 @@ function onTypeKey(key) {
   updateHud();
 }
 
-// ---- きろく（共通部品 MQ.recordView。遊んだ日のカレンダーは地図）----
+// ---- きろく（共通部品 MQ.recordView。遊んだ日のカレンダーはトップ画面）----
 const playNote = r => `${modeName(r.mode)}${r.listen ? '・聞き取り' : ''}${r.theme && r.theme !== 'all' ? '・' + r.theme : ''}${r.kind === 'daily' ? '・今日のチャレンジ' : r.kind === 'count' ? '・じっくり10問' : ''}${r.hint ? '・' + HINTS.find(h => h.id === r.hint).name : ''}`;
 function renderRecords() {
   const p = curProfile();
@@ -5215,7 +5215,7 @@ function finish() {
     acc, score: g.score, note: playNote(g) });
   if (firstToday) {
     const st2 = MQ.history.streak(g.nick);
-    news.unshift(`<p class="chr">${st2 >= 2 ? `🔥 ${st2}日連続！` : '📅 今日のスタンプをゲット！'}　カレンダーは地図の「きろく」で見られます。</p>`);
+    news.unshift(`<p class="chr">${st2 >= 2 ? `🔥 ${st2}日連続！` : '📅 今日のスタンプをゲット！'}　カレンダーはトップ画面の「きろく」で見られます。</p>`);
   }
   if (g.newDex) news.push(`<p>📘 単語帳に新しく ${g.newDex}語 登録！（ぜんぶで ${dexCount(p)}語）</p>`);
   save();
